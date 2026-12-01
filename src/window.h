@@ -27,6 +27,7 @@ class InputArea;
 class Label;
 class Node;
 class RenderContext;
+class Renderer;
 class ScrollView;
 class TextInputService;
 struct KeyboardEvent;
@@ -37,6 +38,11 @@ namespace carnet {
 
 // Quiet list rows like Obsidian's: no fill until hovered, a soft grey when selected.
 void styleRow(Button& button, bool selected);
+// A sidebar list row; `rightClick` gets the pointer position.
+std::unique_ptr<Button> listRow(std::string text, const char* glyph, float indent, bool selected,
+                                std::function<void()> click, std::function<void(float, float)> rightClick = nullptr);
+// The tab path that shows the graph instead of a note.
+inline constexpr const char* graphTab = "::graph";
 
 // The Obsidian-style window: icon ribbon, sidebar (files, search, bookmarks) with the vault
 // switcher, note tabs in the header, and each note in an editing or reading view.
@@ -56,11 +62,20 @@ private:
   static constexpr float navHeight = 40.0F;
   static constexpr float statusHeight = 28.0F;
   static constexpr float readableWidth = 760.0F;
+  static constexpr float rightWidth = 290.0F;
 
   enum class Panel { Files, Search, Bookmarks };
   enum class Mode { Edit, Read };
   enum class Dialog { None, Switcher, Commands, NewNote, Rename, NewFolder, Delete, Shortcuts, Settings, FontPicker };
-  enum class Menu { None, Note, Tree, Vault };
+  enum class Menu { None, Note, Tree, Vault, Tabs };
+  enum class RightPanel { Backlinks, Outgoing, Tags, Properties, Outline };
+  struct GraphNode {
+    std::string path;
+    float x = 0.0F, y = 0.0F, vx = 0.0F, vy = 0.0F;
+    int degree = 0;
+    Box* dot = nullptr;
+    Label* label = nullptr;
+  };
 
   struct Tab {
     std::string path; // empty: the new tab page
@@ -108,6 +123,21 @@ private:
   void refreshBookmarks();
   void openMenu(Menu menu, std::string path, float x, float y);
   void closeMenu();
+
+  // window_panels.cpp: the right sidebar
+  void buildRightBar();
+  void setRightBar(bool open);
+  void setRightPanel(RightPanel panel);
+  void refreshRight();
+  void goToLine(int line);
+
+  // window_graph.cpp
+  void buildGraph();
+  void openGraph();
+  void rebuildGraph();
+  void stepGraph();
+  void layoutGraph(Renderer& renderer, float x, float y, float width, float height);
+  int graphNodeAt(float localX, float localY) const;
 
   // window_notes.cpp
   void newTab(std::string path = {});
@@ -174,6 +204,35 @@ private:
   Timer m_pollTimer;
   Timer m_searchTimer;
   Timer m_noticeTimer;
+  // Right sidebar
+  bool m_rightOpen = false;
+  float m_rightProgress = 0.0F;
+  RightPanel m_rightPanel = RightPanel::Backlinks;
+  Box* m_rightBar = nullptr;
+  Box* m_rightDivider = nullptr;
+  ScrollView* m_rightList = nullptr;
+  Button* m_rightToggle = nullptr;
+  Button* m_rightButtons[5] = {};
+  Button* m_tabsMenuButton = nullptr;
+  std::vector<std::pair<int, Node*>> m_headings; // reading view: source line -> heading node
+  // Graph
+  Box* m_graphLayer = nullptr;
+  InputArea* m_graphInput = nullptr;
+  std::vector<GraphNode> m_graphNodes;
+  std::vector<std::pair<int, int>> m_graphEdges;
+  std::vector<Box*> m_graphEdgeBoxes;
+  Timer m_graphTimer;
+  int m_graphSteps = 0;
+  float m_graphZoom = 1.0F;
+  float m_graphPanX = 0.0F;
+  float m_graphPanY = 0.0F;
+  int m_graphHover = -1;
+  bool m_graphDragging = false;
+  bool m_graphMoved = false;
+  float m_graphDragX = 0.0F;
+  float m_graphDragY = 0.0F;
+  float m_graphW = 1.0F;
+  float m_graphH = 1.0F;
 
   // Header
   Box* m_header = nullptr;

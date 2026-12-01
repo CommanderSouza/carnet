@@ -146,7 +146,9 @@ void Window::rebuildTabs() {
   }
   for (std::size_t i = 0; i < m_tabs.size(); ++i) {
     const bool selected = i == m_selected;
-    const auto title = m_tabs[i].path.empty() ? std::string("New tab") : noteName(m_tabs[i].path);
+    const auto title = m_tabs[i].path.empty()       ? std::string("New tab")
+                       : m_tabs[i].path == graphTab ? std::string("Graph view")
+                                                    : noteName(m_tabs[i].path);
     // Family tabs (as in Luciole and Lucarne): a rounded pill, primary when selected.
     auto chip = ui::row({.align = FlexAlign::Center, .gap = 0.0F, .paddingH = Style::spaceXs,
                          .fill = selected ? colorSpecFromRole(ColorRole::Primary) : clearColorSpec(),
@@ -270,7 +272,7 @@ void Window::openLink(const md::Run& run) {
 }
 
 void Window::setMode(Mode mode) {
-  if (tab().path.empty()) {
+  if (tab().path.empty() || tab().path == graphTab) {
     return;
   }
   if (tab().mode == Mode::Edit && !m_shownPath.empty()) {
@@ -285,14 +287,28 @@ void Window::setMode(Mode mode) {
 
 void Window::showCurrent() {
   const auto& current = tab();
-  const bool empty = current.path.empty();
-  m_welcome->setVisible(empty);
+  const bool graph = current.path == graphTab;
+  const bool empty = current.path.empty() || graph;
+  m_graphLayer->setVisible(graph);
+  m_nav->setVisible(!graph);
+  m_welcome->setVisible(current.path.empty());
   m_editorLayer->setVisible(!empty && current.mode == Mode::Edit);
   m_reader->setVisible(!empty && current.mode == Mode::Read);
   m_modeButton->setVisible(!empty);
   m_moreButton->setVisible(!empty);
   m_backButton->setEnabled(!current.back.empty());
   m_forwardButton->setEnabled(!current.forward.empty());
+  if (graph) {
+    m_surface.setTitle("Graph view");
+    m_shownPath.clear();
+    m_status->setText("");
+    m_editor->setEnabled(false);
+    rebuildGraph();
+    refreshRight();
+    m_surface.requestLayout();
+    return;
+  }
+  m_graphTimer.stop();
   if (empty) {
     m_breadcrumb->setText("");
     m_surface.setTitle("Notes");
@@ -334,12 +350,13 @@ void Window::showCurrent() {
   }
   updateStatus();
   refreshTree();
+  refreshRight();
   m_surface.requestLayout();
 }
 
 void Window::updateStatus() {
   const auto& current = tab();
-  if (current.path.empty()) {
+  if (current.path.empty() || current.path == graphTab) {
     m_status->setText("");
     return;
   }
@@ -391,6 +408,7 @@ void Window::saveNow() {
   }
   if (wrote) {
     m_fingerprint = m_vault->fingerprint(); // our own write is not an outside change
+    refreshRight();
   }
 }
 
@@ -415,6 +433,7 @@ void Window::rebuildReader() {
   while (!content.children().empty()) {
     content.removeChild(content.children().back().get());
   }
+  m_headings.clear();
   const auto& text = note(tab().path).text;
   // The note name as a title, like Obsidian's inline title.
   Label* title = nullptr;
@@ -433,7 +452,7 @@ void Window::rebuildReader() {
       continue;
     }
     if (!list) {
-      auto group = ui::column({.align = FlexAlign::Stretch, .gap = 2.0F});
+      auto group = ui::column({.align = FlexAlign::Stretch, .gap = 0.0F});
       list = group.get();
       content.addChild(std::move(group));
     }
@@ -505,17 +524,18 @@ void Window::addBlock(Flex& parent, const md::Block& block) {
     const float sizes[] = {body * 1.6F, body * 1.4F, body * 1.22F, body * 1.1F, body, body * 0.94F};
     parent.addChild(ui::label({.text = "", .height = block.level <= 2 ? 10.0F : 4.0F}));
     addRuns(parent, block.runs, sizes[std::clamp(block.level, 1, 6) - 1], true, ColorRole::OnSurface);
+    m_headings.emplace_back(block.line, parent.children().back().get()); // for the outline
     break;
   }
   case md::Block::Kind::Paragraph: addRuns(parent, block.runs, body, false, ColorRole::OnSurface); break;
   case md::Block::Kind::ListItem: {
-    auto line = ui::row({.align = FlexAlign::Center, .gap = Style::spaceSm, .paddingV = 1.0F});
+    auto line = ui::row({.align = FlexAlign::Center, .gap = Style::spaceSm});
     if (block.level > 0) {
       line->addChild(ui::label({.text = "", .width = static_cast<float>(block.level) * 24.0F}));
     }
     if (block.task >= 0) {
       const int source = block.line;
-      line->addChild(ui::checkbox({.checked = block.task == 1, .scale = 0.8F, .onChange = [this, source](bool) {
+      line->addChild(ui::checkbox({.checked = block.task == 1, .scale = 0.62F, .onChange = [this, source](bool) {
                                      DeferredCall::callLater([this, source] {
                                        auto& state = note(tab().path);
                                        state.text = md::toggleTask(state.text, source);

@@ -28,7 +28,12 @@ the same vault works in Obsidian on a phone and in Carnet here:
 - **Ribbon** (far left): quick switcher, new note, today's daily note, command palette.
 - **Sidebar**: Files, Search and Bookmarks, chosen at its top; the vault switcher at the bottom
   left lists Carnet's and Obsidian's vaults and can open any folder as a vault.
-- **Tabs** in the header, one note each, with back and forward history.
+- **Tabs** in the header, one note each, with back and forward history; the menu at their right
+  end lists open tabs, closes them all or bookmarks them.
+- **Right sidebar** (toggle at the top right): backlinks and unlinked mentions, outgoing links,
+  all tags with counts, all properties, and the note's outline (click a heading to jump to it).
+- **Graph view** (ribbon or command palette): every note and the links between them. Drag to
+  pan, scroll to zoom, hover to light a note's neighbours, click to open it.
 - **Edit / Reading** toggle (Ctrl+E): the editor shows the Markdown with colours; reading view
   renders headings, lists, clickable tasks, callouts, quotes, tables, code, properties and
   links.
@@ -50,11 +55,11 @@ the same vault works in Obsidian on a phone and in Carnet here:
 ## Roadmap
 
 1. **Done (0.1)**: the layout above, editing, reading view, search, bookmarks, quick switcher,
-   command palette, daily notes.
+   command palette, daily notes, right sidebar panels, graph view.
 2. **WebDAV sync** (Nextcloud): built in, bidirectional, on start and after changes. It will
    follow the model of the Obsidian Nextcloud Sync plugin (SHA-256 hashes, file IDs and ETags,
    three-way merge of Markdown, mass-delete guard) so both stay in step through the server.
-3. **Graph view**, then **Canvas** (JSON Canvas, the format Obsidian uses).
+3. **Canvas** (JSON Canvas, the format Obsidian uses).
 4. **Bases**, outline, tags pane, templates, link updates on rename.
 
 ## Build and run

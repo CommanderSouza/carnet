@@ -25,7 +25,7 @@ core_dep = declare_dependency(link_with: core_lib, include_directories: include_
 
 executable('carnet',
   ['src/main.cpp', 'src/clipboard.cpp', 'src/window.cpp', 'src/window_sidebar.cpp', 'src/window_notes.cpp',
-   'src/window_dialogs.cpp'],
+   'src/window_dialogs.cpp', 'src/window_panels.cpp', 'src/window_graph.cpp'],
   dependencies: [toolkit.get_variable('carnet_ui_dep'), core_dep, dependency('libportal'), dependency('wayland-client'), dependency('pangocairo')],
   install: true,
 )

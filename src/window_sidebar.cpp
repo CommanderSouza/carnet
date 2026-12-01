@@ -25,8 +25,17 @@ enum MenuId {
   VaultBase = 100,
 };
 
-std::unique_ptr<Button> row(std::string text, const char* glyph, float indent, bool selected,
-                            std::function<void()> click, std::function<void(float, float)> rightClick = nullptr) {
+void clear(ScrollView& list) {
+  auto& content = *list.content();
+  while (!content.children().empty()) {
+    content.removeChild(content.children().back().get());
+  }
+}
+
+} // namespace
+
+std::unique_ptr<Button> listRow(std::string text, const char* glyph, float indent, bool selected,
+                                std::function<void()> click, std::function<void(float, float)> rightClick) {
   auto button = ui::button({.text = std::move(text), .glyph = glyph ? std::optional<std::string>(glyph) : std::nullopt, .fontSize = Style::fontSizeBody,
                             .glyphSize = Style::baseGlyphSize - 2.0F, .controlHeight = 28.0F,
                             .variant = ButtonVariant::Ghost, .paddingRight = Style::spaceSm,
@@ -41,15 +50,6 @@ std::unique_ptr<Button> row(std::string text, const char* glyph, float indent, b
   return button;
 }
 
-void clear(ScrollView& list) {
-  auto& content = *list.content();
-  while (!content.children().empty()) {
-    content.removeChild(content.children().back().get());
-  }
-}
-
-} // namespace
-
 void Window::buildSidebar() {
   auto sidebar = std::make_unique<ManualBox>();
   m_sidebar = sidebar.get();
@@ -63,7 +63,6 @@ void Window::buildSidebar() {
                        .variant = ButtonVariant::Ghost, .tooltip = tip, .minWidth = Style::controlHeightSm,
                        .onClick = std::move(click)});
   };
-  tools->addChild(tool("file-plus", "New note (Ctrl+N)", [this] { newNote(); }));
   tools->addChild(tool("folder-plus", "New folder", [this] { openDialog(Dialog::NewFolder); }));
   tools->addChild(tool("fold", "Collapse all", [this] {
     for (const auto& entry : m_vault->entries()) {
@@ -157,7 +156,7 @@ void Window::refreshTree() {
       if (collapsed) {
         hiddenUnder = path + "/";
       }
-      m_tree->content()->addChild(row(entry.name, collapsed ? "chevron-right" : "chevron-down", indent, false,
+      m_tree->content()->addChild(listRow(entry.name, collapsed ? "chevron-right" : "chevron-down", indent, false,
                                       [this, path] {
                                         if (!m_collapsed.erase(path)) {
                                           m_collapsed.insert(path);
@@ -168,7 +167,7 @@ void Window::refreshTree() {
                                       menu));
       continue;
     }
-    auto button = row(entry.name, nullptr, indent + 18.0F, path == current,
+    auto button = listRow(entry.name, nullptr, indent + 18.0F, path == current,
                       [this, path, kind = entry.kind] {
                         if (kind.empty()) {
                           DeferredCall::callLater([this, path] { open(path); });
@@ -220,13 +219,13 @@ void Window::refreshSearch() {
     const auto path = hit.path;
     if (path != lastPath) {
       lastPath = path;
-      auto title = row(noteName(path), "file-text", 0.0F, false,
+      auto title = listRow(noteName(path), "file-text", 0.0F, false,
                        [this, path] { DeferredCall::callLater([this, path] { open(path); }); });
       title->setFontSize(Style::fontSizeBody);
       m_searchResults->content()->addChild(std::move(title));
     }
     if (hit.line > 0) {
-      auto line = row(hit.text, nullptr, 22.0F, false,
+      auto line = listRow(hit.text, nullptr, 22.0F, false,
                       [this, path] { DeferredCall::callLater([this, path] { open(path); }); });
       line->setFontSize(Style::fontSizeCaption);
       m_searchResults->content()->addChild(std::move(line));
@@ -249,12 +248,12 @@ void Window::refreshBookmarks() {
     if (bookmark.type == "file" && m_vault->exists(bookmark.path)) {
       const auto path = bookmark.path;
       m_bookmarkList->content()->addChild(
-          row(bookmark.title.empty() ? noteName(path) : bookmark.title, "bookmark", 0.0F,
+          listRow(bookmark.title.empty() ? noteName(path) : bookmark.title, "bookmark", 0.0F,
               !m_tabs.empty() && tab().path == path,
               [this, path] { DeferredCall::callLater([this, path] { open(path); }); }));
     } else if (bookmark.type == "search") {
       const auto query = bookmark.query;
-      m_bookmarkList->content()->addChild(row(bookmark.title.empty() ? query : bookmark.title, "search", 0.0F, false,
+      m_bookmarkList->content()->addChild(listRow(bookmark.title.empty() ? query : bookmark.title, "search", 0.0F, false,
                                               [this, query] {
                                                 m_searchInput->setValue(query);
                                                 setPanel(Panel::Search);
@@ -329,9 +328,48 @@ void Window::openMenu(Menu menu, std::string path, float x, float y) {
     });
     break;
   }
+  case Menu::Tabs: {
+    entries.push_back({.id = 1, .label = std::format("Bookmark {} tab{}", m_tabs.size(), m_tabs.size() == 1 ? "" : "s"),
+                       .glyph = "bookmark"});
+    entries.push_back({.id = 2, .label = "Close all tabs", .glyph = "x"});
+    entries.push_back({.label = "", .separator = true});
+    for (std::size_t i = 0; i < m_tabs.size() && i < 30; ++i) {
+      const auto& item = m_tabs[i].path;
+      entries.push_back({.id = 100 + static_cast<int>(i),
+                         .label = item.empty() ? std::string("New tab") : item == graphTab ? std::string("Graph view")
+                                                                                            : noteName(item),
+                         .radio = true, .toggleState = i == m_selected ? 1 : 0});
+    }
+    m_menu->setOnActivate([this](const ContextMenuControlEntry& entry) {
+      const int id = entry.id;
+      closeMenu();
+      DeferredCall::callLater([this, id] {
+        if (id == 1) {
+          for (const auto& item : m_tabs) {
+            if (!item.path.empty() && item.path != graphTab && !m_vault->bookmarked(item.path)) {
+              m_vault->setBookmarked(item.path, true);
+            }
+          }
+          refreshBookmarks();
+          showNotice("Open tabs bookmarked.");
+        } else if (id == 2) {
+          saveNow();
+          m_tabs.assign(1, Tab{});
+          m_selected = 0;
+          m_shownPath.clear();
+          rebuildTabs();
+          showCurrent();
+          saveSettings();
+        } else if (id >= 100) {
+          selectTab(static_cast<std::size_t>(id - 100));
+        }
+      });
+    });
+    break;
+  }
   case Menu::None: return;
   }
-  if (menu != Menu::Vault) {
+  if (menu != Menu::Vault && menu != Menu::Tabs) {
     m_menu->setOnActivate([this, path](const ContextMenuControlEntry& entry) {
       const int id = entry.id;
       closeMenu();

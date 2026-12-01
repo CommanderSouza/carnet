@@ -130,8 +130,10 @@ void Window::buildScene() {
   m_root->setFill(colorSpecFromRole(ColorRole::SurfaceContainer));
   m_root->setAnimationManager(&m_animations);
   buildMain();
+  buildGraph();
   buildSidebar();
   buildHeader();
+  buildRightBar();
   m_root->addChild(ui::row({.out = &m_notice, .align = FlexAlign::Center, .padding = Style::spaceMd,
                             .fill = colorSpecFromRole(ColorRole::SurfaceContainerHigh),
                             .styleRadius = Style::radiusLg, .visible = false},
@@ -182,6 +184,7 @@ void Window::buildHeader() {
   ribbon->addChild(iconButton(nullptr, "files", "Quick switcher (Ctrl+O)",
                               [this] { openDialog(Dialog::Switcher); }));
   ribbon->addChild(iconButton(nullptr, "file-plus", "New note (Ctrl+N)", [this] { newNote(); }));
+  ribbon->addChild(iconButton(nullptr, "affiliate", "Graph view", [this] { openGraph(); }));
   ribbon->addChild(iconButton(nullptr, "calendar", "Today's daily note", [this] { openDaily(); }));
   ribbon->addChild(iconButton(nullptr, "command", "Command palette (Ctrl+P)",
                               [this] { openDialog(Dialog::Commands); }));
@@ -277,8 +280,18 @@ void Window::prepareFrame() {
     m_panelButtons[i]->setSelected(m_sidebarOpen && static_cast<int>(m_panel) == i);
     place(renderer, *m_panelButtons[i], ribbonWidth + pad + i * (button + 2.0F), buttonY, button, button);
   }
+  // Right side of the header: the tabs menu, the right sidebar's panel icons, its toggle.
+  const float rightSide = rightWidth * m_rightProgress;
+  place(renderer, *m_rightToggle, width - pad - button, buttonY, button, button);
+  m_rightToggle->setSelected(m_rightOpen);
+  for (int i = 0; i < 5; ++i) {
+    m_rightButtons[i]->setVisible(m_rightProgress > 0.6F);
+    place(renderer, *m_rightButtons[i], width - rightSide + pad + i * (button + 2.0F), buttonY, button, button);
+  }
+  const float menuX = m_rightProgress > 0.0F ? width - rightSide - pad - button : width - 2 * (pad + button);
+  place(renderer, *m_tabsMenuButton, menuX, buttonY, button, button);
   const float tabsLeft = left + pad;
-  const float tabsRight = width - pad - button - pad;
+  const float tabsRight = menuX - pad - button - pad;
   const auto tabsSize = m_tabStrip->measure(renderer, {.maxWidth = std::max(1.0F, tabsRight - tabsLeft)});
   const float tabsWidth = std::min(tabsSize.width, std::max(1.0F, tabsRight - tabsLeft));
   place(renderer, *m_tabStrip, tabsLeft, (headerHeight - tabsSize.height) / 2, tabsWidth, tabsSize.height);
@@ -313,7 +326,16 @@ void Window::prepareFrame() {
   }
 
   // The note: navigation row, then the editor or reader at a readable width, then counts.
-  const float mainWidth = std::max(1.0F, width - left);
+  const float mainWidth = std::max(1.0F, width - left - rightSide);
+  m_rightBar->setVisible(rightSide > 0.5F);
+  m_rightDivider->setVisible(rightSide > 0.5F);
+  if (rightSide > 0.5F) {
+    place(renderer, *m_rightBar, width - rightSide, headerHeight, rightSide, height - headerHeight);
+    place(renderer, *m_rightList, 0, 0, rightWidth, height - headerHeight);
+    m_rightList->setFrameSize(rightWidth, height - headerHeight);
+    place(renderer, *m_rightDivider, width - rightSide, headerHeight + Style::spaceSm, 1.0F,
+          height - headerHeight - 2 * Style::spaceSm);
+  }
   place(renderer, *m_pane, left, headerHeight, mainWidth, height - headerHeight);
   place(renderer, *m_nav, left, headerHeight, mainWidth, navHeight);
   const float bodyTop = headerHeight + navHeight;
@@ -325,6 +347,9 @@ void Window::prepareFrame() {
   m_reader->setViewportPaddingH(std::max(Style::spaceLg, (mainWidth - column) / 2));
   place(renderer, *m_reader, left, bodyTop, mainWidth, bodyHeight);
   m_reader->setFrameSize(mainWidth, bodyHeight);
+  if (m_graphLayer->visible()) {
+    layoutGraph(renderer, left, bodyTop, mainWidth, height - bodyTop);
+  }
   if (m_welcome->visible()) {
     const auto size = m_welcome->measure(renderer, {});
     place(renderer, *m_welcome, left + (mainWidth - size.width) / 2, bodyTop + (bodyHeight - size.height) / 2,
@@ -333,8 +358,9 @@ void Window::prepareFrame() {
   m_status->measure(renderer);
   m_statusBox->setVisible(!m_status->text().empty());
   const float pillWidth = m_status->width() + 2 * Style::spaceMd;
-  place(renderer, *m_statusBox, width - pillWidth, height - statusHeight, pillWidth, statusHeight);
-  place(renderer, *m_status, width - pillWidth + Style::spaceMd,
+  const float paneRight = left + mainWidth;
+  place(renderer, *m_statusBox, paneRight - pillWidth, height - statusHeight, pillWidth, statusHeight);
+  place(renderer, *m_status, paneRight - pillWidth + Style::spaceMd,
         height - statusHeight + (statusHeight - m_status->height()) / 2, m_status->width(), m_status->height());
 
   if (m_notice->visible()) {
@@ -346,7 +372,8 @@ void Window::prepareFrame() {
     const float menuWidth = 250.0F;
     const float menuHeight = m_menu->preferredHeight();
     place(renderer, *m_menuDismiss, 0, 0, width, height);
-    const float x = std::clamp(m_menuX - (m_menuKind == Menu::Note ? menuWidth : 0.0F), pad, width - menuWidth - pad);
+    const bool alignRight = m_menuKind == Menu::Note || m_menuKind == Menu::Tabs;
+    const float x = std::clamp(m_menuX - (alignRight ? menuWidth : 0.0F), pad, width - menuWidth - pad);
     const float y = m_menuKind == Menu::Vault ? m_menuY - menuHeight - 4.0F : m_menuY;
     place(renderer, *m_menuFrame, x, std::clamp(y, pad, std::max(pad, height - menuHeight - pad)), menuWidth,
           menuHeight);
@@ -534,7 +561,7 @@ void Window::openVault(const fs::path& root) {
         Tab restored;
         restored.path = json_object_get_string_member_with_default(saved, "path", "");
         restored.mode = json_object_get_boolean_member_with_default(saved, "reading", false) ? Mode::Read : Mode::Edit;
-        if (restored.path.empty() || m_vault->exists(restored.path)) {
+        if (restored.path.empty() || restored.path == graphTab || m_vault->exists(restored.path)) {
           m_tabs.push_back(std::move(restored));
         }
       }
@@ -612,6 +639,10 @@ void Window::loadSettings() {
       m_readingSize = static_cast<float>(std::clamp<gint64>(
           json_object_get_int_member_with_default(object, "readingSize", 16), 10, 32));
       m_readableLine = json_object_get_boolean_member_with_default(object, "readableLine", true);
+      m_rightOpen = json_object_get_boolean_member_with_default(object, "rightBar", false);
+      m_rightProgress = m_rightOpen ? 1.0F : 0.0F;
+      m_rightPanel = static_cast<RightPanel>(
+          std::clamp<gint64>(json_object_get_int_member_with_default(object, "rightPanel", 0), 0, 4));
       m_panel = static_cast<Panel>(std::clamp<gint64>(json_object_get_int_member_with_default(object, "panel", 0), 0, 2));
       if (json_object_has_member(object, "vaults")) {
         JsonArray* vaults = json_object_get_array_member(object, "vaults");
@@ -671,6 +702,8 @@ void Window::saveSettings() const {
   json_object_set_string_member(object, "readingFont", m_readingFont.c_str());
   json_object_set_int_member(object, "readingSize", static_cast<gint64>(m_readingSize));
   json_object_set_boolean_member(object, "readableLine", m_readableLine);
+  json_object_set_boolean_member(object, "rightBar", m_rightOpen);
+  json_object_set_int_member(object, "rightPanel", static_cast<gint64>(m_rightPanel));
   JsonArray* vaults = json_array_new();
   for (const auto& vault : m_knownVaults) {
     json_array_add_string_element(vaults, vault.c_str());
@@ -730,12 +763,13 @@ void Window::pollChanges() {
     ++it;
   }
   for (auto& open : m_tabs) {
-    if (!open.path.empty() && !m_vault->exists(open.path)) {
+    if (!open.path.empty() && open.path != graphTab && !m_vault->exists(open.path)) {
       open.path.clear(); // deleted elsewhere
     }
   }
   rebuildTabs();
   showCurrent();
+  refreshRight();
 }
 
 void Window::showNotice(std::string text, bool error) {
