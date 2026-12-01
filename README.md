@@ -85,6 +85,12 @@ elsewhere; **Sync now** runs it at once.
 1. **Done (0.3)**: everything above.
 2. Later, if wanted: Obsidian canvas and bases files, link updates on rename, templates.
 
+## Package
+
+The Arch package is **carnet-notes**: the AUR already has an unrelated `carnet`. The app, its
+`carnet` command and its files keep the Carnet name, and the package conflicts with the AUR one
+because both install `/usr/bin/carnet`.
+
 ## Build and run
 
 ```sh

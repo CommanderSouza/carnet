@@ -1,9 +1,12 @@
-pkgname=carnet
+# The AUR has an unrelated "carnet"; this package keeps the app and its files but not that name.
+pkgname=carnet-notes
+_name=carnet
 pkgver=0.3.0
-pkgrel=2
+pkgrel=1
 pkgdesc='Obsidian-compatible Markdown notes for Wayland with Noctalia UI'
 arch=('x86_64')
 license=('MIT')
+conflicts=('carnet') # both install /usr/bin/carnet
 depends=(
   'cairo' 'fontconfig' 'freetype2' 'glib2' 'glibc' 'harfbuzz' 'hicolor-icon-theme' 'libgcc' 'libglvnd'
   'libstdc++' 'libxkbcommon' 'pango' 'json-glib' 'libportal' 'libsecret' 'curl' 'wayland'
@@ -14,7 +17,7 @@ checkdepends=('desktop-file-utils')
 _luciole_commit=cd3f9cb052ef557dac1079c60404b80b75c585c6
 _luciole_archive="luciole-${_luciole_commit}.tar.gz"
 source=(
-  "${pkgname}-${pkgver}.tar.gz"
+  "${_name}-${pkgver}.tar.gz"
   "${_luciole_archive}::https://codeload.github.com/noctalia-dev/luciole/tar.gz/${_luciole_commit}"
 )
 noextract=("$_luciole_archive")
@@ -23,14 +26,14 @@ sha256sums=('SKIP' '1f992c595b732d386320aac1e944ab0d9ca837416ecf2c2e1e6bf1f0b7f1
 build() {
   export CFLAGS="$CFLAGS -march=x86-64 -mtune=generic"
   export CXXFLAGS="$CXXFLAGS -march=x86-64 -mtune=generic"
-  MESON_PACKAGE_CACHE_DIR="$srcdir" arch-meson "${pkgname}-${pkgver}" build --wrap-mode=nodownload
+  MESON_PACKAGE_CACHE_DIR="$srcdir" arch-meson "${_name}-${pkgver}" build --wrap-mode=nodownload
   meson compile -C build
 }
 
 check() {
   meson test -C build --print-errorlogs
   build/carnet --version
-  desktop-file-validate "${pkgname}-${pkgver}/assets/local.carnet.Notes.desktop"
+  desktop-file-validate "${_name}-${pkgver}/assets/local.carnet.Notes.desktop"
 }
 
 package() {
