@@ -63,6 +63,7 @@ void Window::buildSidebar() {
                        .variant = ButtonVariant::Ghost, .tooltip = tip, .minWidth = Style::controlHeightSm,
                        .onClick = std::move(click)});
   };
+  tools->addChild(tool("file-plus", "New note (Ctrl+N)", [this] { newNote(); }));
   tools->addChild(tool("folder-plus", "New folder", [this] { openDialog(Dialog::NewFolder); }));
   tools->addChild(tool("fold", "Collapse all", [this] {
     for (const auto& entry : m_vault->entries()) {

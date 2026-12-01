@@ -193,7 +193,6 @@ void Window::buildHeader() {
                             .paddingV = Style::spaceSm, .fill = clearColorSpec()});
   ribbon->addChild(iconButton(nullptr, "files", "Quick switcher (Ctrl+O)",
                               [this] { openDialog(Dialog::Switcher); }));
-  ribbon->addChild(iconButton(nullptr, "file-plus", "New note (Ctrl+N)", [this] { newNote(); }));
   ribbon->addChild(iconButton(nullptr, "affiliate", "Graph view", [this] { openGraph(); }));
   ribbon->addChild(iconButton(nullptr, "calendar", "Today's daily note", [this] { openDaily(); }));
   ribbon->addChild(iconButton(nullptr, "command", "Command palette (Ctrl+P)",

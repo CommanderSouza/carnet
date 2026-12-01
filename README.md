@@ -25,7 +25,7 @@ the same vault works in Obsidian on a phone and in Carnet here:
 
 ## The window
 
-- **Ribbon** (far left): quick switcher, new note, today's daily note, command palette.
+- **Ribbon** (far left): quick switcher, graph view, today's daily note, command palette.
 - **Sidebar**: Files, Search and Bookmarks, chosen at its top; the vault switcher at the bottom
   left lists Carnet's and Obsidian's vaults and can open any folder as a vault.
 - **Tabs** in the header, one note each, with back and forward history; the menu at their right
