@@ -356,6 +356,8 @@ void Window::prepareFrame() {
     place(renderer, *m_rightDivider, width - rightSide, headerHeight + Style::spaceSm, 1.0F,
           height - headerHeight - 2 * Style::spaceSm);
   }
+  // Rounded where the pane meets the chrome: top left always, top right when the right bar shows.
+  m_pane->setRadii(Radii(Style::radiusLg, rightSide > 0.5F ? Style::radiusLg : 0.0F, 0.0F, 0.0F));
   place(renderer, *m_pane, left, headerHeight, mainWidth, height - headerHeight);
   place(renderer, *m_nav, left, headerHeight, mainWidth, navHeight);
   const float bodyTop = headerHeight + navHeight;
@@ -363,8 +365,14 @@ void Window::prepareFrame() {
   const float column = std::min(m_readableLine ? readableWidth : 100000.0F, mainWidth - 2 * Style::spaceLg);
   const float columnLeft = left + (mainWidth - column) / 2;
   place(renderer, *m_editorLayer, left, bodyTop, mainWidth, bodyHeight);
-  place(renderer, *m_editor, columnLeft - left, 0, std::max(1.0F, column), bodyHeight);
-  m_reader->setViewportPaddingH(std::max(Style::spaceLg, (mainWidth - column) / 2));
+  // Both views span the pane, so their scrollbars sit at its right edge; the text is centred
+  // by padding inside them instead.
+  (void)columnLeft;
+  const float sidePad = std::max(Style::spaceLg, (mainWidth - column) / 2);
+  place(renderer, *m_editor, 0, 0, mainWidth, bodyHeight);
+  m_editor->setHorizontalPadding(sidePad);
+  m_reader->setViewportPaddingH(Style::spaceSm);
+  m_reader->content()->setPadding(0.0F, sidePad - Style::spaceSm, 0.0F, sidePad - Style::spaceSm);
   place(renderer, *m_reader, left, bodyTop, mainWidth, bodyHeight);
   m_reader->setFrameSize(mainWidth, bodyHeight);
   if (m_graphLayer->visible()) {

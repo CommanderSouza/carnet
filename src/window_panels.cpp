@@ -193,7 +193,7 @@ void Window::buildRightBar() {
   m_root->addChild(ui::box({.out = &m_rightDivider, .fill = colorSpecFromRole(ColorRole::OnSurface, 0.08F)}));
 
   // In the header, above the bar: one icon per panel, then the toggle at the far right.
-  const char* glyphs[] = {"arrow-back-up", "arrow-forward-up", "tag", "list-details", "list"};
+  const char* glyphs[] = {"arrow-right-to-arc", "arrow-right-from-arc", "tag", "list-details", "list"};
   const char* tips[] = {"Backlinks", "Outgoing links", "Tags", "All properties", "Outline"};
   for (int i = 0; i < 5; ++i) {
     m_header->addChild(ui::button({.out = &m_rightButtons[i], .glyph = glyphs[i], .glyphSize = Style::baseGlyphSize,
