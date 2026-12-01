@@ -195,7 +195,7 @@ void Window::buildHeader() {
   ribbon->addChild(iconButton(nullptr, "files", "Quick switcher (Ctrl+O)",
                               [this] { openDialog(Dialog::Switcher); }));
   ribbon->addChild(iconButton(nullptr, "affiliate", "Graph view", [this] { openGraph(); }));
-  ribbon->addChild(iconButton(nullptr, "layout-grid", "All notes as cards", [this] { openCards(); }));
+  ribbon->addChild(iconButton(nullptr, "layout-grid", "Cards View", [this] { openCards(); }));
   ribbon->addChild(iconButton(nullptr, "calendar", "Today's daily note", [this] { openDaily(); }));
   ribbon->addChild(iconButton(nullptr, "command", "Command palette (Ctrl+P)",
                               [this] { openDialog(Dialog::Commands); }));
@@ -313,7 +313,7 @@ void Window::prepareFrame() {
   place(renderer, *m_newTabButton, tabsLeft + tabsWidth + 2.0F, buttonY, button, button);
   place(renderer, *m_ribbon, 0, headerHeight, ribbonWidth, height - headerHeight);
   m_sidebar->setVisible(side > 0.5F);
-  m_divider->setVisible(side > 0.5F);
+
   if (side > 0.5F) {
     // The sidebar slides: its contents keep their full width and the box clips them.
     place(renderer, *m_sidebar, ribbonWidth, headerHeight, side, height - headerHeight);
@@ -429,7 +429,8 @@ void Window::prepareFrame() {
     place(renderer, *m_shade->children().front(), 0, 0, width, height);
     const float dialog = std::min(width - 2 * Style::spaceMd, 560.0F);
     const bool pickerRows = m_dialogKind == Dialog::Switcher || m_dialogKind == Dialog::Commands
-                            || m_dialogKind == Dialog::FontPicker;
+                            || m_dialogKind == Dialog::FontPicker || m_dialogKind == Dialog::Settings
+                            || m_dialogKind == Dialog::Shortcuts;
     if (pickerRows) {
       // Show only the rows that fit; the rest scroll in with the arrows or the wheel.
       const float top = height * 0.12F;
@@ -663,6 +664,13 @@ void Window::openVault(const fs::path& root) {
   rebuildTabs();
   showCurrent();
   saveSettings();
+  // Sync on start, then every few minutes for changes made elsewhere (a phone, say).
+  m_syncTimer.stop();
+  m_syncPeriodic.stop();
+  loadSyncSettings();
+  updateStatus();
+  scheduleSync(1);
+  m_syncPeriodic.startRepeating(std::chrono::minutes(3), [this] { startSync(); });
 }
 
 void Window::chooseVault() {
@@ -823,6 +831,9 @@ void Window::pollChanges() {
     return;
   }
   m_fingerprint = fingerprint;
+  if (!m_syncJustFinished) {
+    scheduleSync(5); // changed by another app: send it along
+  }
   m_vault->scan();
   refreshTree();
   refreshBookmarks();

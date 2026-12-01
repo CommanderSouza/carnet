@@ -15,6 +15,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <thread>
 #include <vector>
 
 class Box;
@@ -152,6 +153,14 @@ private:
   void layoutGraph(Renderer& renderer, float x, float y, float width, float height);
   int graphNodeAt(float localX, float localY) const;
 
+  // window_sync.cpp: WebDAV sync
+  void loadSyncSettings();
+  void startSync(bool force = false);
+  void scheduleSync(int seconds);
+  void finishSync(std::string status, std::string error);
+  void storePassword();
+  std::string statusText(const std::string& counts) const;
+
   // window_cards.cpp
   void buildCards();
   void openCards();
@@ -245,6 +254,22 @@ private:
   float m_menuFrameX = 0.0F;
   float m_menuFrameY = 0.0F;
   std::vector<std::pair<int, Node*>> m_headings; // reading view: source line -> heading node
+  // Sync
+  std::string m_syncUrl;
+  std::string m_syncUser;
+  std::string m_syncPassword;  // from the keyring, kept only in memory
+  bool m_syncPasswordDirty = false;
+  bool m_syncEnabled = false;
+  bool m_syncRunning = false;
+  bool m_syncAgain = false;
+  bool m_syncForce = false;
+  bool m_syncJustFinished = false;
+  std::string m_syncStatus;    // "Synced 14:02", "Syncing…", ...
+  Timer m_syncTimer;
+  Timer m_syncPeriodic;
+  std::jthread m_syncWorker;
+  Label* m_syncStatusLabel = nullptr; // in Settings, while open
+  std::size_t m_backlinkCount = 0;
   // Cards
   Box* m_cardsLayer = nullptr;
   Input* m_cardsFilter = nullptr;

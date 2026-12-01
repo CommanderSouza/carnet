@@ -148,7 +148,7 @@ void Window::rebuildTabs() {
     const bool selected = i == m_selected;
     const auto title = m_tabs[i].path.empty()       ? std::string("New tab")
                        : m_tabs[i].path == graphTab ? std::string("Graph view")
-                       : m_tabs[i].path == cardsTab ? std::string("All notes")
+                       : m_tabs[i].path == cardsTab ? std::string("Cards View")
                                                     : noteName(m_tabs[i].path);
     // Family tabs (as in Luciole and Lucarne): a rounded pill, primary when selected.
     auto chip = ui::row({.align = FlexAlign::Center, .gap = 0.0F, .paddingH = Style::spaceXs,
@@ -312,7 +312,7 @@ void Window::showCurrent() {
   }
   m_graphTimer.stop();
   if (cards) {
-    m_surface.setTitle("All notes");
+    m_surface.setTitle("Cards View");
     m_shownPath.clear();
     m_status->setText("");
     m_editor->setEnabled(false);
@@ -369,13 +369,16 @@ void Window::showCurrent() {
 void Window::updateStatus() {
   const auto& current = tab();
   if (current.path.empty() || specialTab(current.path)) {
-    m_status->setText("");
+    m_status->setText(statusText(""));
+    m_surface.requestLayout();
     return;
   }
   const auto [wordCount, characters] = md::counts(note(current.path).text);
-  const auto backlinks = m_vault->backlinks(current.path).size();
-  m_status->setText(std::format("{} backlink{}    {} word{}    {} character{}", backlinks, backlinks == 1 ? "" : "s",
-                                wordCount, wordCount == 1 ? "" : "s", characters, characters == 1 ? "" : "s"));
+  m_backlinkCount = m_vault->backlinks(current.path).size();
+  m_status->setText(statusText(std::format("{} backlink{}    {} word{}    {} character{}", m_backlinkCount,
+                                           m_backlinkCount == 1 ? "" : "s", wordCount, wordCount == 1 ? "" : "s",
+                                           characters, characters == 1 ? "" : "s")));
+  m_surface.requestLayout();
 }
 
 void Window::edited(const std::string& text) {
@@ -391,11 +394,9 @@ void Window::edited(const std::string& text) {
   // Saved shortly after typing stops, like Obsidian; nothing to press.
   m_saveTimer.start(std::chrono::milliseconds(700), [this] { saveNow(); });
   const auto [wordCount, characters] = md::counts(text);
-  auto status = m_status->text();
-  const auto cut = status.find("    ");
-  m_status->setText((cut == std::string::npos ? std::string{} : status.substr(0, cut))
-                    + std::format("    {} word{}    {} character{}", wordCount, wordCount == 1 ? "" : "s",
-                                  characters, characters == 1 ? "" : "s"));
+  m_status->setText(statusText(std::format("{} backlink{}    {} word{}    {} character{}", m_backlinkCount,
+                                           m_backlinkCount == 1 ? "" : "s", wordCount, wordCount == 1 ? "" : "s",
+                                           characters, characters == 1 ? "" : "s")));
   m_surface.requestLayout();
 }
 
@@ -421,6 +422,7 @@ void Window::saveNow() {
   if (wrote) {
     m_fingerprint = m_vault->fingerprint(); // our own write is not an outside change
     refreshRight();
+    scheduleSync(5); // sync on change, once typing has settled
   }
 }
 

@@ -113,7 +113,7 @@ void Window::buildSidebar() {
                                 .tooltip = "Keyboard shortcuts (F1)", .minWidth = Style::controlHeightSm,
                                 .onClick = [this] { openDialog(Dialog::Shortcuts); }}));
   m_root->addChild(std::move(sidebar));
-  m_root->addChild(ui::box({.out = &m_divider, .fill = colorSpecFromRole(ColorRole::OnSurface, 0.08F)}));
+  m_root->addChild(ui::box({.out = &m_divider, .fill = clearColorSpec(), .visible = false})); // no line by the ribbon
   setPanel(m_panel);
 }
 
@@ -339,7 +339,7 @@ void Window::openMenu(Menu menu, std::string path, float x, float y) {
       entries.push_back({.id = 100 + static_cast<int>(i),
                          .label = item.empty()        ? std::string("New tab")
                                   : item == graphTab ? std::string("Graph view")
-                                  : item == cardsTab ? std::string("All notes")
+                                  : item == cardsTab ? std::string("Cards View")
                                                      : noteName(item),
                          .radio = true, .toggleState = i == m_selected ? 1 : 0});
     }
