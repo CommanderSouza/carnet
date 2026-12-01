@@ -29,6 +29,8 @@ int main() {
   check(blocks[10].kind == Block::Kind::Rule, "rule");
   check(blocks[11].runs[0].kind == Run::Kind::Tag && blocks[11].runs[0].target == "tag", "tag");
 
+  const auto continued = parse("- [ ] buy\n  more text\n- next\n", colors);
+  check(continued.size() == 2 && continued[0].code == "buy\nmore text", "list item continuation");
   const auto heading = parseInline("[[Note#Part]]", colors);
   check(heading[0].markup == "Note › Part" && heading[0].target == "Note", "heading link label");
   check(parseInline("a < b & c", colors)[0].markup == "a &lt; b &amp; c", "escaping");

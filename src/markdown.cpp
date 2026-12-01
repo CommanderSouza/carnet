@@ -425,8 +425,26 @@ std::vector<Block> parse(std::string_view text, const Colors& colors) {
           content = trim(content.substr(3));
         }
         blocks.push_back({.kind = Block::Kind::ListItem, .level = indentOf(line) / 2, .line = lineNumber,
-                          .task = task, .marker = bullet, .runs = parseInline(content, colors)});
+                          .task = task, .marker = bullet, .code = std::string(content),
+                          .runs = parseInline(content, colors)});
         ++index;
+        // Lines that follow without a blank line and are not new items continue this item.
+        while (index < lines.size() && !trim(lines[index]).empty()) {
+          const auto next = trim(lines[index]);
+          const bool item = (next.size() > 1 && (next[0] == '-' || next[0] == '*' || next[0] == '+') && next[1] == ' ')
+                            || (!next.empty() && std::isdigit(static_cast<unsigned char>(next[0]))
+                                && next.find_first_not_of("0123456789") != std::string_view::npos
+                                && (next[next.find_first_not_of("0123456789")] == '.'
+                                    || next[next.find_first_not_of("0123456789")] == ')'));
+          if (item || next.starts_with('>') || next.starts_with("```") || next.starts_with('#')
+              || next.starts_with('|') || next == "---" || next == "***") {
+            break;
+          }
+          auto& last = blocks.back();
+          last.code += "\n" + std::string(next);
+          last.runs = parseInline(last.code, colors);
+          ++index;
+        }
         continue;
       }
     }

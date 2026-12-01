@@ -117,7 +117,8 @@ void Window::openDialog(Dialog dialog, std::string path) {
   m_dialogKind = dialog;
   m_dialogPath = std::move(path);
   const bool picker = dialog == Dialog::Switcher || dialog == Dialog::Commands || dialog == Dialog::FontPicker;
-  const bool question = dialog == Dialog::Rename || dialog == Dialog::NewFolder || dialog == Dialog::Delete;
+  const bool question = dialog == Dialog::NewNote || dialog == Dialog::Rename || dialog == Dialog::NewFolder
+                        || dialog == Dialog::Delete;
   m_dialogTitle->setVisible(!picker);
   m_dialogText->setVisible(dialog == Dialog::Delete);
   m_dialogInput->setVisible(dialog != Dialog::Delete && dialog != Dialog::Shortcuts && dialog != Dialog::Settings);
@@ -127,6 +128,12 @@ void Window::openDialog(Dialog dialog, std::string path) {
   switch (dialog) {
   case Dialog::Switcher: m_dialogInput->setPlaceholder("Find or create a note…"); break;
   case Dialog::Commands: m_dialogInput->setPlaceholder("Type a command…"); break;
+  case Dialog::NewNote:
+    m_dialogTitle->setText(m_dialogPath.empty() ? "New note" : std::format("New note in {}", m_dialogPath));
+    m_dialogConfirm->setText("Create");
+    m_dialogConfirm->setVariant(ButtonVariant::Primary);
+    m_dialogInput->setPlaceholder("Untitled");
+    break;
   case Dialog::Rename:
     m_dialogTitle->setText("Rename");
     m_dialogConfirm->setText("Rename");
@@ -406,6 +413,39 @@ void Window::confirmDialog() {
       m_dialogText->setText(error.what());
       m_dialogText->setVisible(true);
       m_surface.requestLayout();
+    }
+    return;
+  }
+  case Dialog::NewNote: {
+    auto name = m_dialogInput->value();
+    while (!name.empty() && name.back() == ' ') {
+      name.pop_back();
+    }
+    if (name.empty()) {
+      name = "Untitled";
+    }
+    if (name.find('/') != std::string::npos || name.front() == '.') {
+      m_dialogText->setText("That name cannot be used.");
+      m_dialogText->setVisible(true);
+      m_surface.requestLayout();
+      return;
+    }
+    const auto folder = m_dialogPath;
+    closeDialog();
+    try {
+      const auto path = m_vault->createNote(folder, name);
+      m_vault->scan();
+      m_fingerprint = m_vault->fingerprint();
+      if (tab().path.empty()) {
+        open(path);
+      } else {
+        newTab(path);
+      }
+      tab().mode = Mode::Edit;
+      m_shownPath.clear();
+      showCurrent();
+    } catch (const std::exception& error) {
+      showNotice(error.what(), true);
     }
     return;
   }

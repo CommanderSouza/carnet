@@ -171,22 +171,11 @@ void Window::buildHeader() {
       setPanel(static_cast<Panel>(i));
     }));
   }
-  header->addChild(ui::row({.out = &m_tabStrip, .align = FlexAlign::End, .gap = 2.0F}));
+  header->addChild(ui::row({.out = &m_tabStrip, .align = FlexAlign::Center, .gap = Style::spaceXs}));
   header->addChild(iconButton(&m_newTabButton, "plus", "New tab (Ctrl+T)", [this] {
     DeferredCall::callLater([this] { newTab(); });
   }));
   m_root->addChild(std::move(header));
-  // The active tab flows into the pane through two inverse curves: a pane-coloured square
-  // under a chrome-coloured square with one rounded corner.
-  for (int i = 0; i < 4; ++i) {
-    const bool cover = i % 2 == 1;
-    auto foot = ui::box({.out = &m_feet[i], .fill = colorSpecFromRole(cover ? ColorRole::SurfaceContainer
-                                                                              : ColorRole::Surface)});
-    m_root->addChild(std::move(foot));
-  }
-  m_feet[1]->setRadii(Radii(0.0F, 0.0F, Style::radiusMd, 0.0F));
-  m_feet[3]->setRadii(Radii(0.0F, 0.0F, 0.0F, Style::radiusMd));
-
   // The ribbon: one click to the things used most, like Obsidian's left bar.
   auto ribbon = ui::column({.out = &m_ribbon, .align = FlexAlign::Center, .gap = Style::spaceXs,
                             .paddingV = Style::spaceSm, .fill = clearColorSpec()});
@@ -207,6 +196,7 @@ void Window::buildMain() {
   auto layer = std::make_unique<ManualBox>();
   m_editorLayer = layer.get();
   m_editorLayer->setClipChildren(true);
+  m_editorLayer->setFill(clearColorSpec()); // a Box is opaque by default: this was the black editor
   auto editor = std::make_unique<Input>();
   m_editor = editor.get();
   editor->setMultiline(true);
@@ -287,31 +277,12 @@ void Window::prepareFrame() {
     m_panelButtons[i]->setSelected(m_sidebarOpen && static_cast<int>(m_panel) == i);
     place(renderer, *m_panelButtons[i], ribbonWidth + pad + i * (button + 2.0F), buttonY, button, button);
   }
-  const float tabsLeft = left + Style::radiusMd + 2.0F;
+  const float tabsLeft = left + pad;
   const float tabsRight = width - pad - button - pad;
   const auto tabsSize = m_tabStrip->measure(renderer, {.maxWidth = std::max(1.0F, tabsRight - tabsLeft)});
   const float tabsWidth = std::min(tabsSize.width, std::max(1.0F, tabsRight - tabsLeft));
-  place(renderer, *m_tabStrip, tabsLeft, headerHeight - tabsSize.height, tabsWidth, tabsSize.height);
+  place(renderer, *m_tabStrip, tabsLeft, (headerHeight - tabsSize.height) / 2, tabsWidth, tabsSize.height);
   place(renderer, *m_newTabButton, tabsLeft + tabsWidth + 2.0F, buttonY, button, button);
-  // Feet beside the active tab, if it is on screen.
-  for (Box* foot : m_feet) {
-    foot->setVisible(false);
-  }
-  if (m_activeChip) {
-    float chipX = 0.0F;
-    float chipY = 0.0F;
-    Node::absolutePosition(m_activeChip, chipX, chipY);
-    const float r = Style::radiusMd;
-    const float bottom = chipY + m_activeChip->height();
-    if (m_activeChip->width() > 0.0F && bottom >= headerHeight - 1.0F) {
-      const float xs[2] = {chipX - r, chipX + m_activeChip->width()};
-      for (int i = 0; i < 4; ++i) {
-        m_feet[i]->setVisible(true);
-        place(renderer, *m_feet[i], xs[i / 2], headerHeight - r, r, r);
-      }
-    }
-  }
-
   place(renderer, *m_ribbon, 0, headerHeight, ribbonWidth, height - headerHeight);
   m_sidebar->setVisible(side > 0.5F);
   m_divider->setVisible(side > 0.5F);

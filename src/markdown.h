@@ -34,7 +34,7 @@ struct Block {
   int task = -1;           // -1 not a task, 0 open, 1 done
   std::string marker;      // "•", "1.", ... for list items; callout type for callouts
   std::string title;       // callout title, code language
-  std::string code;        // raw code for Code blocks
+  std::string code;        // raw code for Code blocks; raw text for list items
   std::vector<Run> runs;   // inline content
   std::vector<std::vector<std::vector<Run>>> rows; // table cells (first row is the header)
   std::vector<std::pair<std::string, std::string>> properties; // frontmatter key/value

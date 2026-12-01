@@ -59,7 +59,7 @@ private:
 
   enum class Panel { Files, Search, Bookmarks };
   enum class Mode { Edit, Read };
-  enum class Dialog { None, Switcher, Commands, Rename, NewFolder, Delete, Shortcuts, Settings, FontPicker };
+  enum class Dialog { None, Switcher, Commands, NewNote, Rename, NewFolder, Delete, Shortcuts, Settings, FontPicker };
   enum class Menu { None, Note, Tree, Vault };
 
   struct Tab {
@@ -197,8 +197,6 @@ private:
   // Main
   Box* m_pane = nullptr;      // the rounded surface the notes sit on
   Box* m_statusBox = nullptr;
-  Box* m_feet[4] = {};        // the curves joining the active tab to the pane
-  Flex* m_activeChip = nullptr;
   Flex* m_nav = nullptr;
   Button* m_backButton = nullptr;
   Button* m_forwardButton = nullptr;

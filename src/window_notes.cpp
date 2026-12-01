@@ -144,34 +144,37 @@ void Window::rebuildTabs() {
   while (!m_tabStrip->children().empty()) {
     m_tabStrip->removeChild(m_tabStrip->children().back().get());
   }
-  m_activeChip = nullptr;
   for (std::size_t i = 0; i < m_tabs.size(); ++i) {
     const bool selected = i == m_selected;
     const auto title = m_tabs[i].path.empty() ? std::string("New tab") : noteName(m_tabs[i].path);
-    // The active tab is cut from the same surface as the note below it.
-    auto chip = ui::row({.align = FlexAlign::Center, .gap = 2.0F, .paddingH = Style::spaceXs,
-                         .fill = selected ? colorSpecFromRole(ColorRole::Surface) : clearColorSpec(),
-                         .height = headerHeight - 8.0F});
-    chip->setRadii(Radii(Style::radiusMd, Style::radiusMd, 0.0F, 0.0F));
-    if (selected) {
-      m_activeChip = chip.get();
-    }
-    auto name = ui::button({.text = title, .fontSize = Style::fontSizeCaption + 1.0F,
-                            .controlHeight = Style::controlHeightSm, .variant = ButtonVariant::Ghost,
-                            .tooltip = m_tabs[i].path, .width = 150.0F,
+    // Family tabs (as in Luciole and Lucarne): a rounded pill, primary when selected.
+    auto chip = ui::row({.align = FlexAlign::Center, .gap = 0.0F, .paddingH = Style::spaceXs,
+                         .fill = selected ? colorSpecFromRole(ColorRole::Primary) : clearColorSpec(),
+                         .styleRadius = Style::radiusMd, .height = Style::controlHeightSm});
+    const auto ink = colorSpecFromRole(selected ? ColorRole::OnPrimary : ColorRole::OnSurfaceVariant);
+    const auto hover = colorSpecFromRole(selected ? ColorRole::OnPrimary : ColorRole::OnSurface);
+    Button::ButtonPalette palette;
+    palette.normal = {clearColorSpec(), clearColorSpec(), ink};
+    palette.hover = {clearColorSpec(), clearColorSpec(), hover};
+    palette.pressed = palette.hover;
+    palette.disabled = palette.normal;
+    auto name = ui::button({.text = title, .fontSize = Style::fontSizeCaption, .controlHeight = Style::controlHeightSm,
+                            .variant = ButtonVariant::Ghost, .tooltip = m_tabs[i].path, .paddingH = Style::spaceXs,
+                            .width = 128.0F,
                             .onClick = [this, i] { DeferredCall::callLater([this, i] { selectTab(i); }); }});
     name->setContentAlign(ButtonContentAlign::Start);
-    Button::ButtonPalette quiet;
-    quiet.normal = {clearColorSpec(), clearColorSpec(),
-                    colorSpecFromRole(selected ? ColorRole::OnSurface : ColorRole::OnSurfaceVariant)};
-    quiet.hover = {clearColorSpec(), clearColorSpec(), colorSpecFromRole(ColorRole::OnSurface)};
-    quiet.pressed = quiet.hover;
-    quiet.disabled = quiet.normal;
-    name->setCustomPalette(quiet);
+    name->setCustomPalette(palette);
+    if (selected) {
+      name->label()->setFontWeight(FontWeight::SemiBold);
+    }
     chip->addChild(std::move(name));
-    chip->addChild(ui::button({.glyph = "x", .glyphSize = 14.0F, .controlHeight = 22.0F,
-                               .variant = ButtonVariant::Ghost, .tooltip = "Close tab (Ctrl+W)", .minWidth = 22.0F,
-                               .onClick = [this, i] { DeferredCall::callLater([this, i] { closeTab(i); }); }}));
+    auto close = ui::button({.glyph = "x", .glyphSize = Style::baseGlyphSize * 0.85F,
+                             .controlHeight = Style::controlHeightSm, .variant = ButtonVariant::Ghost,
+                             .tooltip = "Close tab (Ctrl+W)", .minWidth = Style::controlHeightSm,
+                             .onClick = [this, i] { DeferredCall::callLater([this, i] { closeTab(i); }); }});
+    close->setCustomPalette(palette);
+    close->setOpacity(selected ? 1.0F : 0.7F);
+    chip->addChild(std::move(close));
     m_tabStrip->addChild(std::move(chip));
   }
   m_surface.requestLayout();
@@ -291,7 +294,7 @@ void Window::showCurrent() {
   m_backButton->setEnabled(!current.back.empty());
   m_forwardButton->setEnabled(!current.forward.empty());
   if (empty) {
-    m_breadcrumb->setText("New tab");
+    m_breadcrumb->setText("");
     m_surface.setTitle("Notes");
     m_shownPath.clear();
     m_status->setText("");
@@ -300,12 +303,13 @@ void Window::showCurrent() {
     m_surface.requestLayout();
     return;
   }
+  // The note's name is on its tab; the bar shows only the folders it lives in.
   std::string crumb;
   for (std::size_t start = 0, slash; (slash = current.path.find('/', start)) != std::string::npos;
        start = slash + 1) {
-    crumb += current.path.substr(start, slash - start) + "  /  ";
+    crumb += (crumb.empty() ? "" : "  /  ") + current.path.substr(start, slash - start);
   }
-  m_breadcrumb->setText(crumb + noteName(current.path));
+  m_breadcrumb->setText(crumb);
   m_surface.setTitle(noteName(current.path));
   m_modeButton->setGlyph(current.mode == Mode::Edit ? "book" : "pencil");
   m_modeButton->setTooltip(current.mode == Mode::Edit ? "Reading view (Ctrl+E)" : "Edit (Ctrl+E)");
@@ -391,23 +395,8 @@ void Window::saveNow() {
 }
 
 void Window::newNote(std::string folder) {
-  try {
-    const auto path = m_vault->createNote(folder, "Untitled");
-    m_vault->scan();
-    m_fingerprint = m_vault->fingerprint();
-    if (tab().path.empty()) {
-      open(path);
-    } else {
-      newTab(path);
-    }
-    tab().mode = Mode::Edit;
-    m_shownPath.clear();
-    showCurrent();
-    // Name it right away; Enter keeps "Untitled".
-    openDialog(Dialog::Rename, path);
-  } catch (const std::exception& error) {
-    showNotice(error.what(), true);
-  }
+  // Ask for the name first; nothing is created if the dialog is cancelled.
+  openDialog(Dialog::NewNote, std::move(folder));
 }
 
 void Window::openDaily() {
@@ -435,8 +424,20 @@ void Window::rebuildReader() {
   if (!m_readingFont.empty()) {
     title->setFontFamily(m_readingFont);
   }
+  // Consecutive list items share a tight group, so lists read as one block, like Obsidian's.
+  Flex* list = nullptr;
   for (const auto& block : md::parse(text, colors())) {
-    addBlock(content, block);
+    if (block.kind != md::Block::Kind::ListItem) {
+      list = nullptr;
+      addBlock(content, block);
+      continue;
+    }
+    if (!list) {
+      auto group = ui::column({.align = FlexAlign::Stretch, .gap = 2.0F});
+      list = group.get();
+      content.addChild(std::move(group));
+    }
+    addBlock(*list, block);
   }
   m_reader->setScrollOffset(0.0F);
   m_surface.requestLayout();
@@ -508,11 +509,13 @@ void Window::addBlock(Flex& parent, const md::Block& block) {
   }
   case md::Block::Kind::Paragraph: addRuns(parent, block.runs, body, false, ColorRole::OnSurface); break;
   case md::Block::Kind::ListItem: {
-    auto line = ui::row({.align = FlexAlign::Start, .gap = Style::spaceSm});
-    line->addChild(ui::label({.text = "", .width = static_cast<float>(block.level) * 22.0F}));
+    auto line = ui::row({.align = FlexAlign::Center, .gap = Style::spaceSm, .paddingV = 1.0F});
+    if (block.level > 0) {
+      line->addChild(ui::label({.text = "", .width = static_cast<float>(block.level) * 24.0F}));
+    }
     if (block.task >= 0) {
       const int source = block.line;
-      line->addChild(ui::checkbox({.checked = block.task == 1, .onChange = [this, source](bool) {
+      line->addChild(ui::checkbox({.checked = block.task == 1, .scale = 0.8F, .onChange = [this, source](bool) {
                                      DeferredCall::callLater([this, source] {
                                        auto& state = note(tab().path);
                                        state.text = md::toggleTask(state.text, source);
@@ -524,8 +527,8 @@ void Window::addBlock(Flex& parent, const md::Block& block) {
                                    }}));
     } else {
       line->addChild(ui::label({.text = block.marker, .fontSize = body,
-                                .color = colorSpecFromRole(ColorRole::OnSurfaceVariant), .width = 20.0F,
-                                .textAlign = TextAlign::End}));
+                                .color = colorSpecFromRole(ColorRole::OnSurfaceVariant), .width = 18.0F,
+                                .textAlign = TextAlign::Center}));
     }
     auto content = ui::column({.align = FlexAlign::Stretch, .flexGrow = 1.0F});
     addRuns(*content, block.runs, body, false, block.task == 1 ? ColorRole::OnSurfaceVariant : ColorRole::OnSurface);
