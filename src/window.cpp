@@ -9,6 +9,7 @@
 #include "ui/controls/context_menu.h"
 #include "ui/controls/button.h"
 #include "ui/controls/input.h"
+#include "cursor-shape-v1-client-protocol.h"
 #include "wayland/wayland_connection.h"
 
 #include <glib.h>
@@ -135,6 +136,7 @@ void Window::buildScene() {
   buildSidebar();
   buildHeader();
   buildRightBar();
+  buildResizeHandles();
   m_root->addChild(ui::row({.out = &m_notice, .align = FlexAlign::Center, .padding = Style::spaceMd,
                             .fill = colorSpecFromRole(ColorRole::SurfaceContainerHigh),
                             .styleRadius = Style::radiusLg, .visible = false},
@@ -169,6 +171,55 @@ void Window::buildScene() {
   subFrame->addChild(std::move(subMenu));
   m_root->addChild(std::move(subFrame));
   buildDialogs();
+}
+
+void Window::buildResizeHandles() {
+  for (int side = 0; side < 2; ++side) {
+    m_root->addChild(ui::box({.out = &m_resizeLines[side], .fill = colorSpecFromRole(ColorRole::Primary, 0.6F),
+                              .visible = false}));
+    m_resizeLines[side]->setZIndex(4);
+    m_root->addChild(ui::inputArea({
+        .out = &m_resizeHandles[side], .acceptedButtons = InputArea::buttonMask(BTN_LEFT),
+        .cursorShape = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_COL_RESIZE,
+        .onEnter = [this, side](const InputArea::PointerData&) {
+          m_resizeLines[side]->setVisible(true);
+          m_surface.requestRedraw();
+        },
+        .onLeave = [this, side] {
+          if (m_resizing != side) {
+            m_resizeLines[side]->setVisible(false);
+            m_surface.requestRedraw();
+          }
+        },
+        .onMotion = [this, side](const InputArea::PointerData& event) {
+          if (m_resizing != side) {
+            return;
+          }
+          // The left edge grows to the right, the right one to the left.
+          const float delta = (event.sceneX - m_resizeStartX) * (side == 0 ? 1.0F : -1.0F);
+          const float window = static_cast<float>(m_surface.width());
+          if (side == 0) {
+            sidebarWidth = std::clamp(m_resizeStartWidth + delta, 180.0F, std::max(180.0F, std::min(600.0F, window * 0.5F)));
+          } else {
+            rightWidth = std::clamp(m_resizeStartWidth + delta, 220.0F, std::max(220.0F, std::min(560.0F, window * 0.45F)));
+          }
+          m_surface.requestLayout();
+        },
+        .onPress = [this, side](const InputArea::PointerData& event) {
+          if (event.pressed) {
+            m_resizing = side;
+            m_resizeStartX = event.sceneX;
+            m_resizeStartWidth = side == 0 ? sidebarWidth : rightWidth;
+          } else {
+            m_resizing = -1;
+            m_resizeLines[side]->setVisible(false);
+            saveSettings();
+            m_surface.requestLayout();
+          }
+        },
+    }));
+    m_resizeHandles[side]->setZIndex(5);
+  }
 }
 
 void Window::buildHeader() {
@@ -272,7 +323,7 @@ void Window::prepareFrame() {
   m_root->arrange(renderer, {0, 0, width, height});
   const float button = Style::controlHeightSm;
   const float pad = Style::spaceSm;
-  const float fullSide = std::min(sidebarWidth, width * 0.4F);
+  const float fullSide = std::min(sidebarWidth, width * 0.5F);
   const float side = fullSide * m_sidebarProgress;
   const float left = ribbonWidth + side;
 
@@ -376,6 +427,20 @@ void Window::prepareFrame() {
   m_reader->content()->setPadding(0.0F, sidePad - Style::spaceSm, 0.0F, sidePad - Style::spaceSm);
   place(renderer, *m_reader, left, bodyTop, mainWidth, bodyHeight);
   m_reader->setFrameSize(mainWidth, bodyHeight);
+  // Drag handles on the inner edge of each open sidebar.
+  {
+    const float edges[2] = {left, width - rightSide};
+    const bool shown[2] = {side > 0.5F && m_sidebarProgress >= 1.0F, rightSide > 0.5F && m_rightProgress >= 1.0F};
+    for (int i = 0; i < 2; ++i) {
+      m_resizeHandles[i]->setVisible(shown[i]);
+      if (!shown[i]) {
+        m_resizeLines[i]->setVisible(false);
+        continue;
+      }
+      place(renderer, *m_resizeHandles[i], edges[i] - 3.0F, headerHeight, 6.0F, height - headerHeight);
+      place(renderer, *m_resizeLines[i], edges[i] - 1.0F, headerHeight, 2.0F, height - headerHeight);
+    }
+  }
   if (m_graphLayer->visible()) {
     layoutGraph(renderer, left, bodyTop, mainWidth, height - bodyTop);
   }
@@ -729,6 +794,10 @@ void Window::loadSettings() {
       m_readingSize = static_cast<float>(std::clamp<gint64>(
           json_object_get_int_member_with_default(object, "readingSize", 16), 10, 32));
       m_readableLine = json_object_get_boolean_member_with_default(object, "readableLine", true);
+      sidebarWidth = static_cast<float>(std::clamp<gint64>(
+          json_object_get_int_member_with_default(object, "sidebarWidth", 272), 180, 600));
+      rightWidth = static_cast<float>(std::clamp<gint64>(
+          json_object_get_int_member_with_default(object, "rightWidth", 290), 220, 560));
       m_rightOpen = json_object_get_boolean_member_with_default(object, "rightBar", false);
       m_rightProgress = m_rightOpen ? 1.0F : 0.0F;
       m_rightByCount = json_object_get_boolean_member_with_default(object, "rightByCount", false);
@@ -793,6 +862,8 @@ void Window::saveSettings() const {
   json_object_set_string_member(object, "readingFont", m_readingFont.c_str());
   json_object_set_int_member(object, "readingSize", static_cast<gint64>(m_readingSize));
   json_object_set_boolean_member(object, "readableLine", m_readableLine);
+  json_object_set_int_member(object, "sidebarWidth", static_cast<gint64>(sidebarWidth));
+  json_object_set_int_member(object, "rightWidth", static_cast<gint64>(rightWidth));
   json_object_set_boolean_member(object, "rightBar", m_rightOpen);
   json_object_set_boolean_member(object, "rightByCount", m_rightByCount);
   json_object_set_int_member(object, "rightPanel", static_cast<gint64>(m_rightPanel));

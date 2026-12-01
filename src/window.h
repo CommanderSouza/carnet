@@ -63,11 +63,11 @@ public:
 private:
   static constexpr float headerHeight = 46.0F;
   static constexpr float ribbonWidth = 46.0F;
-  static constexpr float sidebarWidth = 272.0F;
+
   static constexpr float navHeight = 40.0F;
   static constexpr float statusHeight = 28.0F;
   static constexpr float readableWidth = 760.0F;
-  static constexpr float rightWidth = 290.0F;
+
 
   enum class Panel { Files, Search, Bookmarks };
   enum class Mode { Edit, Read };
@@ -220,6 +220,14 @@ private:
   Panel m_panel = Panel::Files;
   bool m_sidebarOpen = true;
   float m_sidebarProgress = 1.0F; // animated width share of the sidebar
+  float sidebarWidth = 272.0F;    // both sidebars: drag their inner edge to resize
+  float rightWidth = 290.0F;
+  InputArea* m_resizeHandles[2] = {}; // left, right
+  Box* m_resizeLines[2] = {};
+  int m_resizing = -1;
+  float m_resizeStartX = 0.0F;
+  float m_resizeStartWidth = 0.0F;
+  void buildResizeHandles();
   float m_pointerX = 0.0F;
   float m_pointerY = 0.0F;
   // Settings
