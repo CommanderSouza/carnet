@@ -175,6 +175,7 @@ private:
   void closeDialog();
   void filterDialog();
   void moveHighlight(int delta);
+  void showRowWindow();
   void activate(std::size_t index);
   void confirmDialog();
   std::vector<Command> commands();
@@ -308,6 +309,9 @@ private:
   std::string m_dialogPath;
   std::vector<std::function<void()>> m_choices; // actions of the listed rows
   std::vector<Button*> m_choiceButtons;
+  std::vector<Node*> m_choiceRows;   // all rows; only a window of them shows
+  std::size_t m_rowOffset = 0;
+  std::size_t m_visibleRows = 12;    // as many as fit the window height
   std::size_t m_highlight = 0;
 };
 

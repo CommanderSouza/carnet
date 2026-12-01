@@ -13,7 +13,7 @@
 namespace carnet {
 namespace {
 
-constexpr std::size_t maxRows = 12;
+constexpr std::size_t maxRows = 60; // the list scrolls, so it may hold more than fit
 
 // Installed font families, sorted, read once from Pango.
 const std::vector<std::string>& fontFamilies() {
@@ -201,7 +201,9 @@ void Window::filterDialog() {
   }
   m_choices.clear();
   m_choiceButtons.clear();
+  m_choiceRows.clear();
   m_highlight = 0;
+  m_rowOffset = 0;
   const auto query = m_dialogInput->value();
   const auto addRow = [this](std::string text, std::string detail, const char* glyph, std::function<void()> run) {
     const auto index = m_choices.size();
@@ -217,6 +219,7 @@ void Window::filterDialog() {
                                    .ellipsize = TextEllipsize::Start}));
     button->setContentAlign(ButtonContentAlign::Start);
     styleRow(*button, false);
+    m_choiceRows.push_back(line.get());
     m_dialogList->addChild(std::move(line));
     m_choices.push_back(std::move(run));
     m_choiceButtons.push_back(button);
@@ -254,7 +257,7 @@ void Window::filterDialog() {
   case Dialog::Commands: {
     const auto needle = lowered(query);
     for (auto& command : commands()) {
-      if (m_choices.size() < maxRows + 8 && (needle.empty() || lowered(command.label).find(needle) != std::string::npos)) {
+      if ((needle.empty() || lowered(command.label).find(needle) != std::string::npos)) {
         auto run = std::move(command.run);
         addRow(command.label, command.shortcut, nullptr, [this, run] {
           closeDialog();
@@ -273,7 +276,7 @@ void Window::filterDialog() {
       DeferredCall::callLater([this] { openDialog(Dialog::Settings); });
     });
     for (const auto& family : fontFamilies()) {
-      if (m_choices.size() > maxRows) {
+      if (m_choices.size() > 300) {
         break;
       }
       if (needle.empty() || lowered(family).find(needle) != std::string::npos) {
@@ -367,6 +370,23 @@ void Window::moveHighlight(int delta) {
   m_highlight = static_cast<std::size_t>(((static_cast<int>(m_highlight) + delta) % count + count) % count);
   for (std::size_t i = 0; i < m_choiceButtons.size(); ++i) {
     styleRow(*m_choiceButtons[i], i == m_highlight);
+  }
+  // Keep the highlighted row inside the shown window.
+  if (m_highlight < m_rowOffset) {
+    m_rowOffset = m_highlight;
+  } else if (m_highlight >= m_rowOffset + m_visibleRows) {
+    m_rowOffset = m_highlight + 1 - m_visibleRows;
+  }
+  showRowWindow();
+}
+
+void Window::showRowWindow() {
+  const auto count = m_choiceRows.size();
+  m_rowOffset = count > m_visibleRows ? std::min(m_rowOffset, count - m_visibleRows) : 0;
+  for (std::size_t i = 0; i < count; ++i) {
+    const bool shown = i >= m_rowOffset && i < m_rowOffset + m_visibleRows;
+    m_choiceRows[i]->setVisible(shown);
+    m_choiceRows[i]->setParticipatesInLayout(shown);
   }
   m_surface.requestLayout();
 }

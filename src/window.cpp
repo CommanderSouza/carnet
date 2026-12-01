@@ -423,12 +423,25 @@ void Window::prepareFrame() {
     place(renderer, *m_shade, 0, 0, width, height);
     place(renderer, *m_shade->children().front(), 0, 0, width, height);
     const float dialog = std::min(width - 2 * Style::spaceMd, 560.0F);
+    const bool pickerRows = m_dialogKind == Dialog::Switcher || m_dialogKind == Dialog::Commands
+                            || m_dialogKind == Dialog::FontPicker;
+    if (pickerRows) {
+      // Show only the rows that fit; the rest scroll in with the arrows or the wheel.
+      const float top = height * 0.12F;
+      const float chrome = Style::controlHeight + 2 * Style::spaceLg + Style::spaceMd;
+      const float rowHeight = Style::controlHeightSm + 1.0F;
+      const auto fit = static_cast<std::size_t>(std::max(3.0F, (height - top - pad - chrome) / rowHeight));
+      if (fit != m_visibleRows) {
+        m_visibleRows = fit;
+        showRowWindow();
+      }
+    }
     m_dialogText->setMaxWidth(dialog - 2 * Style::spaceLg);
     const auto size = m_dialog->measure(renderer, {.minWidth = dialog, .maxWidth = dialog});
     // Pickers sit near the top like Obsidian's; questions sit in the middle.
     const bool picker = m_dialogKind == Dialog::Switcher || m_dialogKind == Dialog::Commands;
-    place(renderer, *m_dialog, (width - dialog) / 2, picker ? height * 0.12F : (height - size.height) / 2, dialog,
-          size.height);
+    place(renderer, *m_dialog, (width - dialog) / 2,
+          picker ? height * 0.12F : std::max(pad, (height - size.height) / 2), dialog, size.height);
   }
 }
 
@@ -462,6 +475,13 @@ void Window::pointer(const PointerEvent& event) {
     }
     break;
   case PointerEvent::Type::Axis:
+    if (m_shade->visible() && event.axis == 0 && m_choiceRows.size() > m_visibleRows) {
+      // The wheel scrolls the picker's rows.
+      const int step = event.axisValue > 0 ? 1 : -1;
+      m_rowOffset = static_cast<std::size_t>(std::max(0, static_cast<int>(m_rowOffset) + step));
+      showRowWindow();
+      break;
+    }
     m_input.pointerAxis(x, y, event.axis, event.axisSource, event.axisValue, event.axisDiscrete, event.axisValue120,
                         event.axisLines, event.axisGestureSerial);
     break;
