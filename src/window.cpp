@@ -218,7 +218,7 @@ void Window::buildMain() {
   editor->setHorizontalPadding(Style::spaceSm);
   editor->setLineEnding("\n");
   editor->setHighlight([this](std::string_view text) {
-    return m_livePreview ? md::livePreview(text, colors(), m_previewFirst, m_previewLast) : md::highlight(text, colors());
+    return m_livePreview ? md::livePreview(text, colors(), m_previewFirst, m_previewLast, m_editorSize) : md::highlight(text, colors());
   });
   editor->setOnChange([this](const std::string& text) { edited(text); });
   m_editorLayer->addChild(std::move(editor));

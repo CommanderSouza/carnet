@@ -50,7 +50,8 @@ std::string highlight(std::string_view text, const Colors& colors);
 // Obsidian's live preview for the editor: formatting rendered and its markers hidden on every
 // line except lines first..last (where the caret is), which show the raw Markdown. Characters are
 // never added or removed, only styled, so offsets stay those of the text.
-std::string livePreview(std::string_view text, const Colors& colors, int first, int last);
+// `fontSize` (pixels) sizes the drawn task boxes and quote bars.
+std::string livePreview(std::string_view text, const Colors& colors, int first, int last, float fontSize = 16.0F);
 // Words and characters of the body, as Obsidian's status bar counts them.
 std::pair<int, int> counts(std::string_view text);
 // Flips "- [ ]" and "- [x]" on a 0-based line; returns the text unchanged otherwise.

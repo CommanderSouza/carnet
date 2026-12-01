@@ -632,8 +632,22 @@ std::string liveInline(std::string_view line, const Colors& colors, bool reveal)
 
 } // namespace
 
-std::string livePreview(std::string_view text, const Colors& colors, int first, int last) {
+std::string livePreview(std::string_view text, const Colors& colors, int first, int last, float fontSize) {
   static constexpr const char* headingSizes[] = {"170%", "145%", "125%", "112%", "105%", "100%"};
+  // Pango measures spacing in 1024ths of a point; one pixel is three quarters of a point.
+  const auto points = [fontSize](float em) { return static_cast<int>(em * fontSize * 0.75F * 1024.0F); };
+  // A task box: the character between the brackets, small, raised and widened into a square.
+  const auto box = [&](char c, bool done) {
+    return std::format("<span font_family=\"monospace\" size=\"70%\" rise=\"{}\" letter_spacing=\"{}\" "
+                       "background=\"{}\" bgalpha=\"{}\" fgalpha=\"1%\">{}</span>",
+                       points(0.12F), points(0.38F), done ? colors.accent : colors.muted, done ? "100%" : "45%",
+                       escape(std::string_view(&c, 1)));
+  };
+  // A quote bar: the '>' squeezed to a few pixels by negative spacing, with only its background showing.
+  const auto bar = [&] {
+    return std::format("<span letter_spacing=\"{}\" background=\"{}\" fgalpha=\"1%\">&gt;</span>",
+                       -points(0.42F), colors.accent);
+  };
   std::string out;
   const auto lines = splitLines(text);
   const auto bodyStart = frontmatterEnd(text);
@@ -670,9 +684,7 @@ std::string livePreview(std::string_view text, const Colors& colors, int first, 
         out += span(colors.muted, escape(t.substr(0, 5)));
       } else {
         out += hidden(t.substr(0, 3));
-        out += std::format("<span font_family=\"monospace\" size=\"85%\" background=\"{}\" foreground=\"{}\">{}</span>",
-                           done ? colors.accent : colors.muted, done ? colors.accent : colors.muted,
-                           escape(t.substr(3, 1)));
+        out += box(t[3], done);
         out += hidden(t.substr(4, 1));
       }
       const auto content = liveInline(t.substr(5), colors, reveal);
@@ -694,10 +706,12 @@ std::string livePreview(std::string_view text, const Colors& colors, int first, 
         out += hidden(t.substr(0, close + 1));
         out += std::format("<span foreground=\"{}\" weight=\"bold\">{}</span>", colors.accent,
                            escape(t.substr(close + 1)));
-      } else {
+      } else if (reveal) {
         out += span(colors.accent, escape(t.substr(0, 1)));
-        out += std::format("<span foreground=\"{}\"><i>{}</i></span>", colors.muted,
-                           liveInline(t.substr(1), colors, reveal));
+        out += std::format("<span foreground=\"{}\">{}</span>", colors.muted, liveInline(t.substr(1), colors, reveal));
+      } else {
+        out += bar();
+        out += std::format("<span foreground=\"{}\">{}</span>", colors.muted, liveInline(t.substr(1), colors, reveal));
       }
     } else if (t == "---" || t == "***" || t == "___") {
       out += escape(indent) + std::format("<span foreground=\"{}\" strikethrough=\"true\">{}</span>", colors.muted,
