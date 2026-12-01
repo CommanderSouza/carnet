@@ -131,6 +131,35 @@ std::unique_ptr<Label> hint(std::string text) {
                     .color = colorSpecFromRole(ColorRole::OnSurfaceVariant, 0.8F), .maxLines = 3});
 }
 
+std::vector<std::pair<std::string, int>> ordered(const std::map<std::string, int>& counts, std::string_view filter,
+                                                 bool byCount) {
+  std::vector<std::pair<std::string, int>> out;
+  const auto needle = folded(filter);
+  for (const auto& item : counts) {
+    if (needle.empty() || folded(item.first).find(needle) != std::string::npos) {
+      out.push_back(item);
+    }
+  }
+  if (byCount) {
+    std::ranges::stable_sort(out, [](const auto& a, const auto& b) { return a.second > b.second; });
+  }
+  return out;
+}
+
+// The icon Obsidian would show for a property, guessed from its name and a sample value.
+const char* propertyGlyph(const std::string& key, const std::string& sample) {
+  if (key == "tags") return "tag";
+  if (key == "aliases") return "corner-down-right";
+  if (key == "cssclasses") return "list";
+  if (sample == "true" || sample == "false") return "checkbox";
+  if (sample.size() >= 10 && std::isdigit(static_cast<unsigned char>(sample[0])) && sample[4] == '-' && sample[7] == '-') {
+    return "calendar";
+  }
+  if (!sample.empty() && sample.find_first_not_of("0123456789.-") == std::string::npos) return "hash";
+  if (sample.find(", ") != std::string::npos) return "list";
+  return "align-left";
+}
+
 } // namespace
 
 void Window::buildRightBar() {
@@ -147,6 +176,19 @@ void Window::buildRightBar() {
   list->content()->setAlign(FlexAlign::Stretch);
   list->content()->setGap(1.0F);
   bar->addChild(std::move(list));
+  // Tags and properties: filter as you type, sort by name or by how often they are used.
+  auto tools = ui::row({.out = &m_rightTools, .align = FlexAlign::Center, .gap = Style::spaceXs, .visible = false});
+  tools->addChild(ui::input({.out = &m_rightFilter, .placeholder = "Filter…", .fontSize = Style::fontSizeCaption,
+                             .controlHeight = Style::controlHeightSm, .clearButtonEnabled = true, .flexGrow = 1.0F}));
+  tools->addChild(ui::button({.out = &m_rightSort, .glyph = "sort-ascending-letters", .glyphSize = Style::baseGlyphSize,
+                              .controlHeight = Style::controlHeightSm, .variant = ButtonVariant::Ghost,
+                              .tooltip = "Sort by name", .minWidth = Style::controlHeightSm, .onClick = [this] {
+                                m_rightByCount = !m_rightByCount;
+                                saveSettings();
+                                refreshRight();
+                              }}));
+  bar->addChild(std::move(tools));
+  m_rightFilter->setOnChange([this](const std::string&) { refreshRight(); });
   m_root->addChild(std::move(bar));
   m_root->addChild(ui::box({.out = &m_rightDivider, .fill = colorSpecFromRole(ColorRole::OnSurface, 0.08F)}));
 
@@ -237,6 +279,8 @@ void Window::refreshRight() {
   for (int i = 0; i < 5; ++i) {
     styleRow(*m_rightButtons[i], static_cast<int>(m_rightPanel) == i);
   }
+  m_rightSort->setGlyph(m_rightByCount ? "sort-descending-numbers" : "sort-ascending-letters");
+  m_rightSort->setTooltip(m_rightByCount ? "Sorted by use; click to sort by name" : "Sorted by name; click to sort by use");
   if (!m_rightOpen) {
     return;
   }
@@ -376,7 +420,7 @@ void Window::refreshRight() {
     if (counts.empty()) {
       content.addChild(hint("No tags found."));
     }
-    for (const auto& [tag, count] : counts) {
+    for (const auto& [tag, count] : ordered(counts, m_rightFilter->value(), m_rightByCount)) {
       const auto query = "#" + tag;
       auto row = listRow(std::format("#{}", tag), "hash", 0.0F, false, [this, query] {
         m_searchInput->setValue(query);
@@ -391,22 +435,23 @@ void Window::refreshRight() {
   }
   case RightPanel::Properties: {
     loadAll();
-    std::map<std::string, int> counts;
+    // Obsidian always lists its three built-in properties, used or not.
+    std::map<std::string, int> counts{{"aliases", 0}, {"cssclasses", 0}, {"tags", 0}};
+    std::map<std::string, std::string> samples;
     for (const auto& [path, text] : notes) {
       for (const auto& block : md::parse(text.substr(0, md::frontmatterEnd(text)), colors())) {
         if (block.kind == md::Block::Kind::Properties) {
           for (const auto& [key, value] : block.properties) {
             ++counts[key];
+            if (samples[key].empty()) {
+              samples[key] = value;
+            }
           }
         }
       }
     }
-    if (counts.empty()) {
-      content.addChild(hint("No properties found. Properties are the key: value lines between --- at the top of "
-                            "a note."));
-    }
-    for (const auto& [key, count] : counts) {
-      auto row = listRow(key, key == "tags" ? "tag" : key == "aliases" ? "arrow-right" : "list", 0.0F, false, [] {});
+    for (const auto& [key, count] : ordered(counts, m_rightFilter->value(), m_rightByCount)) {
+      auto row = listRow(key, propertyGlyph(key, samples[key]), 0.0F, false, [] {});
       row->setBadge(std::to_string(count));
       content.addChild(std::move(row));
     }

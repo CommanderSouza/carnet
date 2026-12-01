@@ -67,7 +67,7 @@ private:
   enum class Panel { Files, Search, Bookmarks };
   enum class Mode { Edit, Read };
   enum class Dialog { None, Switcher, Commands, NewNote, Rename, NewFolder, Delete, Shortcuts, Settings, FontPicker };
-  enum class Menu { None, Note, Tree, Vault, Tabs };
+  enum class Menu { None, Note, Tree, Vault, Tabs, Editor };
   enum class RightPanel { Backlinks, Outgoing, Tags, Properties, Outline };
   struct GraphNode {
     std::string path;
@@ -130,6 +130,15 @@ private:
   void setRightPanel(RightPanel panel);
   void refreshRight();
   void goToLine(int line);
+
+  // window_format.cpp: the editor's right-click menu
+  void openEditorMenu(float x, float y);
+  void openSubmenu(int id, float rowY);
+  void format(int id);
+  void wrapSelection(std::string_view open, std::string_view close);
+  void setLinePrefix(int kind);
+  void insertSnippet(std::string_view before, std::string_view after = {});
+  void editorKey(std::uint32_t sym);
 
   // window_graph.cpp
   void buildGraph();
@@ -214,6 +223,16 @@ private:
   Button* m_rightToggle = nullptr;
   Button* m_rightButtons[5] = {};
   Button* m_tabsMenuButton = nullptr;
+  Flex* m_rightTools = nullptr;   // sort and filter, for the tags and properties panels
+  Input* m_rightFilter = nullptr;
+  Button* m_rightSort = nullptr;
+  bool m_rightByCount = false;
+  float m_tabWidth = 176.0F;      // shrinks as tabs are added
+  Box* m_subFrame = nullptr;      // a submenu beside the menu
+  ContextMenuControl* m_subMenu = nullptr;
+  float m_subRowY = 0.0F;
+  float m_menuFrameX = 0.0F;
+  float m_menuFrameY = 0.0F;
   std::vector<std::pair<int, Node*>> m_headings; // reading view: source line -> heading node
   // Graph
   Box* m_graphLayer = nullptr;
@@ -261,7 +280,6 @@ private:
   Button* m_forwardButton = nullptr;
   Label* m_breadcrumb = nullptr;
   Button* m_modeButton = nullptr;
-  Button* m_moreButton = nullptr;
   Box* m_editorLayer = nullptr;
   Input* m_editor = nullptr;
   ScrollView* m_reader = nullptr;

@@ -162,7 +162,7 @@ void Window::rebuildTabs() {
     palette.disabled = palette.normal;
     auto name = ui::button({.text = title, .fontSize = Style::fontSizeCaption, .controlHeight = Style::controlHeightSm,
                             .variant = ButtonVariant::Ghost, .tooltip = m_tabs[i].path, .paddingH = Style::spaceXs,
-                            .width = 128.0F,
+                            .width = std::max(40.0F, m_tabWidth - Style::controlHeightSm - 2 * Style::spaceXs),
                             .onClick = [this, i] { DeferredCall::callLater([this, i] { selectTab(i); }); }});
     name->setContentAlign(ButtonContentAlign::Start);
     name->setCustomPalette(palette);
@@ -295,7 +295,6 @@ void Window::showCurrent() {
   m_editorLayer->setVisible(!empty && current.mode == Mode::Edit);
   m_reader->setVisible(!empty && current.mode == Mode::Read);
   m_modeButton->setVisible(!empty);
-  m_moreButton->setVisible(!empty);
   m_backButton->setEnabled(!current.back.empty());
   m_forwardButton->setEnabled(!current.forward.empty());
   if (graph) {
@@ -437,7 +436,7 @@ void Window::rebuildReader() {
   const auto& text = note(tab().path).text;
   // The note name as a title, like Obsidian's inline title.
   Label* title = nullptr;
-  content.addChild(ui::label({.out = &title, .text = noteName(tab().path), .fontSize = m_readingSize * 1.75F,
+  content.addChild(ui::label({.out = &title, .text = noteName(tab().path), .fontSize = m_readingSize * 1.4F,
                               .fontWeight = FontWeight::Bold, .color = colorSpecFromRole(ColorRole::OnSurface),
                               .maxLines = 3}));
   if (!m_readingFont.empty()) {

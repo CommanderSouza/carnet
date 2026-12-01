@@ -367,7 +367,8 @@ void Window::openMenu(Menu menu, std::string path, float x, float y) {
     });
     break;
   }
-  case Menu::None: return;
+  case Menu::None:
+  case Menu::Editor: return;
   }
   if (menu != Menu::Vault && menu != Menu::Tabs) {
     m_menu->setOnActivate([this, path](const ContextMenuControlEntry& entry) {
@@ -393,6 +394,7 @@ void Window::openMenu(Menu menu, std::string path, float x, float y) {
       });
     });
   }
+  m_menu->setOnSubmenuOpen({});
   m_menu->setEntries(std::move(entries));
   m_menu->setHighlightedIndex(0);
   m_menuKind = menu;
@@ -407,6 +409,7 @@ void Window::openMenu(Menu menu, std::string path, float x, float y) {
 
 void Window::closeMenu() {
   m_menuKind = Menu::None;
+  m_subFrame->setVisible(false);
   m_menuDismiss->setVisible(false);
   m_menuFrame->setVisible(false);
   m_surface.requestLayout();

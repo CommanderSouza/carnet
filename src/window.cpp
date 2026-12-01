@@ -158,6 +158,15 @@ void Window::buildScene() {
   menu->setMenuWidth(250.0F);
   frame->addChild(std::move(menu));
   m_root->addChild(std::move(frame));
+  auto subFrame = ui::box({.out = &m_subFrame, .fill = colorSpecFromRole(ColorRole::SurfaceContainerHigh),
+                           .styleRadius = Style::radiusLg, .visible = false});
+  subFrame->setZIndex(12);
+  auto subMenu = std::make_unique<ContextMenuControl>();
+  m_subMenu = subMenu.get();
+  subMenu->setCompact(true);
+  subMenu->setMenuWidth(220.0F);
+  subFrame->addChild(std::move(subMenu));
+  m_root->addChild(std::move(subFrame));
   buildDialogs();
 }
 
@@ -174,6 +183,7 @@ void Window::buildHeader() {
     }));
   }
   header->addChild(ui::row({.out = &m_tabStrip, .align = FlexAlign::Center, .gap = Style::spaceXs}));
+  m_tabStrip->setClipChildren(true); // never over the buttons at the right
   header->addChild(iconButton(&m_newTabButton, "plus", "New tab (Ctrl+T)", [this] {
     DeferredCall::callLater([this] { newTab(); });
   }));
@@ -247,12 +257,6 @@ void Window::buildMain() {
   nav->addChild(iconButton(&m_modeButton, "book", "Reading view (Ctrl+E)", [this] {
     setMode(tab().mode == Mode::Edit ? Mode::Read : Mode::Edit);
   }));
-  nav->addChild(iconButton(&m_moreButton, "dots-vertical", "More options", [this] {
-    float x = 0.0F;
-    float y = 0.0F;
-    Node::absolutePosition(m_moreButton, x, y);
-    openMenu(Menu::Note, tab().path, x + Style::controlHeightSm, y + Style::controlHeightSm + 2.0F);
-  }));
   m_root->addChild(std::move(nav));
   m_root->addChild(ui::box({.out = &m_statusBox, .fill = colorSpecFromRole(ColorRole::SurfaceContainer)}));
   m_statusBox->setRadii(Radii(Style::radiusMd, 0.0F, 0.0F, 0.0F));
@@ -292,6 +296,16 @@ void Window::prepareFrame() {
   place(renderer, *m_tabsMenuButton, menuX, buttonY, button, button);
   const float tabsLeft = left + pad;
   const float tabsRight = menuX - pad - button - pad;
+  // Tabs share the room: each shrinks as more open, down to a narrow pill.
+  {
+    const float room = std::max(1.0F, tabsRight - tabsLeft);
+    const float each = std::clamp(room / static_cast<float>(std::max<std::size_t>(1, m_tabs.size())) - Style::spaceXs,
+                                  84.0F, 176.0F);
+    if (std::abs(each - m_tabWidth) > 1.0F) {
+      m_tabWidth = each;
+      DeferredCall::callLater([this] { rebuildTabs(); });
+    }
+  }
   const auto tabsSize = m_tabStrip->measure(renderer, {.maxWidth = std::max(1.0F, tabsRight - tabsLeft)});
   const float tabsWidth = std::min(tabsSize.width, std::max(1.0F, tabsRight - tabsLeft));
   place(renderer, *m_tabStrip, tabsLeft, (headerHeight - tabsSize.height) / 2, tabsWidth, tabsSize.height);
@@ -313,12 +327,12 @@ void Window::prepareFrame() {
     const float footer = 46.0F;
     place(renderer, *m_fileTools, 0, 0, side, tools);
     for (ScrollView* list : {m_tree, m_bookmarkList}) {
-      place(renderer, *list, 0, tools, side, std::max(1.0F, h - tools - footer));
-      list->setFrameSize(side, std::max(1.0F, h - tools - footer));
+      place(renderer, *list, 0, tools, sideBefore, std::max(1.0F, h - tools - footer));
+      list->setFrameSize(sideBefore, std::max(1.0F, h - tools - footer));
     }
     place(renderer, *m_searchInput, pad, (tools - button) / 2 + 2.0F, side - 2 * pad, button);
-    place(renderer, *m_searchResults, 0, tools, side, std::max(1.0F, h - tools - footer));
-    m_searchResults->setFrameSize(side, std::max(1.0F, h - tools - footer));
+    place(renderer, *m_searchResults, 0, tools, sideBefore, std::max(1.0F, h - tools - footer));
+    m_searchResults->setFrameSize(sideBefore, std::max(1.0F, h - tools - footer));
     place(renderer, *m_vaultButton, pad, h - footer + (footer - button) / 2, side - 4 * pad - 2 * button, button);
     place(renderer, *m_helpButton, side - 2 * (pad + button), h - footer + (footer - button) / 2, button, button);
     place(renderer, *m_settingsButton, side - pad - button, h - footer + (footer - button) / 2, button, button);
@@ -331,8 +345,14 @@ void Window::prepareFrame() {
   m_rightDivider->setVisible(rightSide > 0.5F);
   if (rightSide > 0.5F) {
     place(renderer, *m_rightBar, width - rightSide, headerHeight, rightSide, height - headerHeight);
-    place(renderer, *m_rightList, 0, 0, rightWidth, height - headerHeight);
-    m_rightList->setFrameSize(rightWidth, height - headerHeight);
+    const bool tools = m_rightPanel == RightPanel::Tags || m_rightPanel == RightPanel::Properties;
+    const float toolsHeight = tools ? 40.0F : 0.0F;
+    m_rightTools->setVisible(tools);
+    if (tools) {
+      place(renderer, *m_rightTools, Style::spaceMd, 0, rightSide - 2 * Style::spaceMd, toolsHeight);
+    }
+    place(renderer, *m_rightList, 0, toolsHeight, rightSide, height - headerHeight - toolsHeight);
+    m_rightList->setFrameSize(rightSide, height - headerHeight - toolsHeight);
     place(renderer, *m_rightDivider, width - rightSide, headerHeight + Style::spaceSm, 1.0F,
           height - headerHeight - 2 * Style::spaceSm);
   }
@@ -375,9 +395,22 @@ void Window::prepareFrame() {
     const bool alignRight = m_menuKind == Menu::Note || m_menuKind == Menu::Tabs;
     const float x = std::clamp(m_menuX - (alignRight ? menuWidth : 0.0F), pad, width - menuWidth - pad);
     const float y = m_menuKind == Menu::Vault ? m_menuY - menuHeight - 4.0F : m_menuY;
-    place(renderer, *m_menuFrame, x, std::clamp(y, pad, std::max(pad, height - menuHeight - pad)), menuWidth,
-          menuHeight);
+    m_menuFrameX = x;
+    m_menuFrameY = std::clamp(y, pad, std::max(pad, height - menuHeight - pad));
+    place(renderer, *m_menuFrame, m_menuFrameX, m_menuFrameY, menuWidth, menuHeight);
     place(renderer, *m_menu, 0, 0, menuWidth, menuHeight);
+    if (m_subFrame->visible()) {
+      const float subWidth = 220.0F;
+      const float subHeight = m_subMenu->preferredHeight();
+      // To the right of the menu, or to its left when there is no room.
+      float subX = m_menuFrameX + menuWidth + 4.0F;
+      if (subX + subWidth > width - pad) {
+        subX = m_menuFrameX - subWidth - 4.0F;
+      }
+      const float subY = std::clamp(m_menuFrameY + m_subRowY - 18.0F, pad, std::max(pad, height - subHeight - pad));
+      place(renderer, *m_subFrame, subX, subY, subWidth, subHeight);
+      place(renderer, *m_subMenu, 0, 0, subWidth, subHeight);
+    }
   }
   if (m_shade->visible()) {
     place(renderer, *m_shade, 0, 0, width, height);
@@ -405,6 +438,17 @@ void Window::pointer(const PointerEvent& event) {
   case PointerEvent::Type::Leave: m_input.pointerLeave(); break;
   case PointerEvent::Type::Motion: m_input.pointerMotion(x, y, event.serial); break;
   case PointerEvent::Type::Button:
+    if (event.button == BTN_RIGHT && event.pressed && !m_shade->visible() && !m_menuFrame->visible()
+        && m_editorLayer->visible() && m_editor->enabled()) {
+      float ex = 0.0F;
+      float ey = 0.0F;
+      Node::absolutePosition(m_editorLayer, ex, ey);
+      if (x >= ex && y >= ey && x < ex + m_editorLayer->width() && y < ey + m_editorLayer->height()) {
+        m_input.setFocus(m_editor->inputArea());
+        openEditorMenu(x, y);
+        break;
+      }
+    }
     if (!m_input.pointerButton(x, y, event.button, event.pressed, event.serial, event.time, event.touch)
         && event.button == BTN_LEFT && event.pressed && y < headerHeight && !m_shade->visible()) {
       m_surface.beginMove(event.serial);
@@ -470,12 +514,17 @@ void Window::key(const KeyboardEvent& event) {
     return;
   }
   if (m_menuFrame->visible()) {
+    // With a submenu open, the keys drive it; Left goes back to the menu.
+    auto* menu = m_subFrame->visible() ? m_subMenu : m_menu;
     if (event.sym == XKB_KEY_Escape) {
       closeMenu();
+    } else if (event.sym == XKB_KEY_Left && m_subFrame->visible()) {
+      m_subFrame->setVisible(false);
+      m_surface.requestLayout();
     } else if (event.sym == XKB_KEY_Up || event.sym == XKB_KEY_Down) {
-      m_menu->moveHighlight(event.sym == XKB_KEY_Up ? -1 : 1);
-    } else if ((event.sym == XKB_KEY_Return || event.sym == XKB_KEY_space) && !event.repeat) {
-      m_menu->activateHighlighted();
+      menu->moveHighlight(event.sym == XKB_KEY_Up ? -1 : 1);
+    } else if ((event.sym == XKB_KEY_Return || event.sym == XKB_KEY_space || event.sym == XKB_KEY_Right) && !event.repeat) {
+      menu->activateHighlighted();
     }
     return;
   }
@@ -641,6 +690,7 @@ void Window::loadSettings() {
       m_readableLine = json_object_get_boolean_member_with_default(object, "readableLine", true);
       m_rightOpen = json_object_get_boolean_member_with_default(object, "rightBar", false);
       m_rightProgress = m_rightOpen ? 1.0F : 0.0F;
+      m_rightByCount = json_object_get_boolean_member_with_default(object, "rightByCount", false);
       m_rightPanel = static_cast<RightPanel>(
           std::clamp<gint64>(json_object_get_int_member_with_default(object, "rightPanel", 0), 0, 4));
       m_panel = static_cast<Panel>(std::clamp<gint64>(json_object_get_int_member_with_default(object, "panel", 0), 0, 2));
@@ -703,6 +753,7 @@ void Window::saveSettings() const {
   json_object_set_int_member(object, "readingSize", static_cast<gint64>(m_readingSize));
   json_object_set_boolean_member(object, "readableLine", m_readableLine);
   json_object_set_boolean_member(object, "rightBar", m_rightOpen);
+  json_object_set_boolean_member(object, "rightByCount", m_rightByCount);
   json_object_set_int_member(object, "rightPanel", static_cast<gint64>(m_rightPanel));
   JsonArray* vaults = json_array_new();
   for (const auto& vault : m_knownVaults) {

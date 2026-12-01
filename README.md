@@ -37,6 +37,10 @@ the same vault works in Obsidian on a phone and in Carnet here:
 - **Edit / Reading** toggle (Ctrl+E): the editor shows the Markdown with colours; reading view
   renders headings, lists, clickable tasks, callouts, quotes, tables, code, properties and
   links.
+- **Right-click in the editor**: add a link or an external link; Format (bold, italic,
+  strikethrough, highlight, code, math, comment, clear); Paragraph (bullet, numbered and task
+  lists, headings 1–6, body, quote); Insert (footnote, table, callout, rule, code and math
+  blocks); cut, copy, paste and select all. Formats toggle: applying one twice removes it.
 - **Status bar**: backlinks, words and characters.
 - **Settings** (the gear at the bottom of the sidebar): font and size for the editing view and
   for the reading view, and readable line length.
