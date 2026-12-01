@@ -1,0 +1,159 @@
+diff -ruN a/lib/render/core/renderer.h b/lib/render/core/renderer.h
+--- a/lib/render/core/renderer.h	2026-12-01 15:31:53.827072627 -0300
++++ b/lib/render/core/renderer.h	2026-12-01 15:31:53.852912497 -0300
+@@ -110,9 +110,11 @@
+   // Like measureTextCursorStops, but lays the text out wrapped at maxWidth
+   // (word-char wrap, '\n' honored — the same layout the draw path uses for a
+   // maxLines=0 text node) and reports full caret rects instead of x only.
++  // With `markup`, `text` is Pango markup whose plain text has the offsets' bytes, so caret
++  // geometry follows sizes and weights the markup applies.
+   virtual void measureTextCursorStopsWrapped(
+       std::string_view text, float fontSize, const std::vector<std::size_t>& byteOffsets, float maxWidth,
+-      std::vector<TextCursorStop>& outStops, const TextFont& font = {}
++      std::vector<TextCursorStop>& outStops, const TextFont& font = {}, bool markup = false
+   ) = 0;
+   // Horizontal extent of each character on screen: span i covers the bytes from byteOffsets[i] to
+   // byteOffsets[i + 1], laid out on one line like measureTextCursorStops. Right-to-left runs put the
+diff -ruN a/lib/render/render_context.cpp b/lib/render/render_context.cpp
+--- a/lib/render/render_context.cpp	2026-12-01 15:31:53.833051085 -0300
++++ b/lib/render/render_context.cpp	2026-12-01 15:31:53.858783744 -0300
+@@ -262,9 +262,9 @@
+ 
+ void RenderContext::measureTextCursorStopsWrappedScaled(
+     float scale, std::string_view text, float fontSize, const std::vector<std::size_t>& byteOffsets, float maxWidth,
+-    std::vector<TextCursorStop>& outStops, const TextFont& font
++    std::vector<TextCursorStop>& outStops, const TextFont& font, bool markup
+ ) {
+-  m_textRenderer.measureCursorStopsWrapped(scale, text, fontSize, byteOffsets, maxWidth, outStops, font);
++  m_textRenderer.measureCursorStopsWrapped(scale, text, fontSize, byteOffsets, maxWidth, outStops, font, markup);
+ }
+ 
+ void RenderContext::measureTextCharSpansScaled(
+diff -ruN a/lib/render/render_context.h b/lib/render/render_context.h
+--- a/lib/render/render_context.h	2026-12-01 15:31:53.831630418 -0300
++++ b/lib/render/render_context.h	2026-12-01 15:31:53.857358711 -0300
+@@ -78,7 +78,7 @@
+   );
+   void measureTextCursorStopsWrappedScaled(
+       float scale, std::string_view text, float fontSize, const std::vector<std::size_t>& byteOffsets, float maxWidth,
+-      std::vector<TextCursorStop>& outStops, const TextFont& font
++      std::vector<TextCursorStop>& outStops, const TextFont& font, bool markup = false
+   );
+   void measureTextCharSpansScaled(
+       float scale, std::string_view text, float fontSize, const std::vector<std::size_t>& byteOffsets,
+diff -ruN a/lib/render/render_target.cpp b/lib/render/render_target.cpp
+--- a/lib/render/render_target.cpp	2026-12-01 15:31:53.830112799 -0300
++++ b/lib/render/render_target.cpp	2026-12-01 15:31:53.855957291 -0300
+@@ -49,11 +49,11 @@
+ 
+ void ScaledRenderer::measureTextCursorStopsWrapped(
+     std::string_view text, float fontSize, const std::vector<std::size_t>& byteOffsets, float maxWidth,
+-    std::vector<TextCursorStop>& outStops, const TextFont& font
++    std::vector<TextCursorStop>& outStops, const TextFont& font, bool markup
+ ) {
+   assert(m_context != nullptr && "ScaledRenderer wrapped cursor stops without a bound RenderContext");
+   m_context->measureTextCursorStopsWrappedScaled(
+-      currentScale(), text, fontSize * currentTextScale(), byteOffsets, maxWidth, outStops, font
++      currentScale(), text, fontSize * currentTextScale(), byteOffsets, maxWidth, outStops, font, markup
+   );
+ }
+ 
+diff -ruN a/lib/render/render_target.h b/lib/render/render_target.h
+--- a/lib/render/render_target.h	2026-12-01 15:31:53.828564456 -0300
++++ b/lib/render/render_target.h	2026-12-01 15:31:53.854436252 -0300
+@@ -51,7 +51,7 @@
+   ) override;
+   void measureTextCursorStopsWrapped(
+       std::string_view text, float fontSize, const std::vector<std::size_t>& byteOffsets, float maxWidth,
+-      std::vector<TextCursorStop>& outStops, const TextFont& font = {}
++      std::vector<TextCursorStop>& outStops, const TextFont& font = {}, bool markup = false
+   ) override;
+   void measureTextCharSpans(
+       std::string_view text, float fontSize, const std::vector<std::size_t>& byteOffsets,
+diff -ruN a/lib/render/text/cairo_text_renderer.cpp b/lib/render/text/cairo_text_renderer.cpp
+--- a/lib/render/text/cairo_text_renderer.cpp	2026-12-01 15:31:53.836094989 -0300
++++ b/lib/render/text/cairo_text_renderer.cpp	2026-12-01 15:31:53.861622143 -0300
+@@ -653,7 +653,7 @@
+ 
+ void CairoTextRenderer::measureCursorStopsWrapped(
+     float contentScale, std::string_view text, float fontSize, const std::vector<std::size_t>& byteOffsets,
+-    float maxWidth, std::vector<TextCursorStop>& outStops, const TextFont& font
++    float maxWidth, std::vector<TextCursorStop>& outStops, const TextFont& font, bool markup
+ ) {
+   maybeSyncFontConfig();
+   outStops.clear();
+@@ -670,7 +670,8 @@
+ 
+   // Same layout parameters as the draw path for a wrapping maxLines=0 text
+   // node, so caret geometry matches rendered pixels.
+-  PangoLayout* layout = buildLayout(contentScale, text, fontSize, font, maxWidth * contentScale, 0, TextAlign::Start);
++  PangoLayout* layout = buildLayout(contentScale, text, fontSize, font, maxWidth * contentScale, 0, TextAlign::Start,
++                                    TextEllipsize::End, markup);
+   const float invScale = 1.0F / contentScale;
+   const float pscale = 1.0F / static_cast<float>(PANGO_SCALE);
+   // Input supplies increasing byte offsets. Walk the visual lines once instead of
+diff -ruN a/lib/render/text/cairo_text_renderer.h b/lib/render/text/cairo_text_renderer.h
+--- a/lib/render/text/cairo_text_renderer.h	2026-12-01 15:31:53.834529300 -0300
++++ b/lib/render/text/cairo_text_renderer.h	2026-12-01 15:31:53.860056636 -0300
+@@ -81,7 +81,7 @@
+   );
+   void measureCursorStopsWrapped(
+       float contentScale, std::string_view text, float fontSize, const std::vector<std::size_t>& byteOffsets,
+-      float maxWidth, std::vector<TextCursorStop>& outStops, const TextFont& font = {}
++      float maxWidth, std::vector<TextCursorStop>& outStops, const TextFont& font = {}, bool markup = false
+   );
+   void measureCharSpans(
+       float contentScale, std::string_view text, float fontSize, const std::vector<std::size_t>& byteOffsets,
+diff -ruN a/lib/ui/controls/input.cpp b/lib/ui/controls/input.cpp
+--- a/lib/ui/controls/input.cpp	2026-12-01 15:31:53.838965310 -0300
++++ b/lib/ui/controls/input.cpp	2026-12-01 15:31:53.864365334 -0300
+@@ -530,6 +530,15 @@
+   m_highlightedText.clear();
+   m_highlightedMarkup.clear();
+   updateDisplayText();
++  if (m_markupGeometry) {
++    m_textMetricsDirty = true; // new markup, new caret geometry
++  }
++  markLayoutDirty();
++}
++
++void Input::setMarkupGeometry(bool enabled) {
++  m_markupGeometry = enabled;
++  m_textMetricsDirty = true;
+   markLayoutDirty();
+ }
+ 
+@@ -1085,8 +1094,11 @@
+     }
+   }
+   if (m_multiline) {
++    const bool markup = m_markupGeometry && m_highlight && !composing() && !m_highlightedMarkup.empty()
++                        && m_highlightedText == m_value;
+     renderer.measureTextCursorStopsWrapped(
+-        m_value, m_fontSize, m_stopByte, m_stopsBuiltForWidth, m_stopRect, m_label->font()
++        markup ? std::string_view(m_highlightedMarkup) : std::string_view(m_value), m_fontSize, m_stopByte,
++        m_stopsBuiltForWidth, m_stopRect, m_label->font(), markup
+     );
+     if (m_stopRect.size() != m_stopByte.size()) {
+       m_stopRect.assign(m_stopByte.size(), TextCursorStop{0.0F, 0.0F, m_fontSize});
+diff -ruN a/lib/ui/controls/input.h b/lib/ui/controls/input.h
+--- a/lib/ui/controls/input.h	2026-12-01 15:31:53.837572852 -0300
++++ b/lib/ui/controls/input.h	2026-12-01 15:31:53.863002490 -0300
+@@ -43,6 +43,9 @@
+   void setMarginColumn(int column);
+   void setHighlight(std::function<std::string(std::string_view)> highlight);
+   void refreshHighlight();
++  // Measure the caret from the highlight markup, so the highlighter may change sizes and
++  // weights (a live preview) and the caret still lands on the right glyph.
++  void setMarkupGeometry(bool enabled);
+   void setOnViewChanged(std::function<void()> callback) { m_onViewChanged = std::move(callback); }
+   std::size_t cursorOffset() const noexcept { return m_cursorPos; }
+   std::size_t anchorOffset() const noexcept { return m_selectionAnchor; }
+@@ -292,6 +295,7 @@
+   std::function<void()> m_onViewChanged;
+   std::string m_highlightedText;
+   std::string m_highlightedMarkup;
++  bool m_markupGeometry = false;
+   std::function<void(bool)> m_onCompositionChange;
+   bool m_reportedComposing = false;
+   std::function<void(const std::string&)> m_onSubmit;

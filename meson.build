@@ -37,5 +37,5 @@ install_data('LICENSE', toolkit.get_variable('luciole_license'),
   install_dir: get_option('datadir') / 'licenses/carnet',
 )
 
-test('markdown', executable('markdown-test', 'tests/markdown.cpp', dependencies: [core_dep]))
+test('markdown', executable('markdown-test', 'tests/markdown.cpp', dependencies: [core_dep, dependency('pango')]))
 test('vault', executable('vault-test', 'tests/vault.cpp', dependencies: [core_dep]))

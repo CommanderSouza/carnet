@@ -209,6 +209,9 @@ private:
   float m_editorSize = 16.0F;
   float m_readingSize = 16.0F;
   bool m_readableLine = true;
+  bool m_livePreview = true;   // formatting shown while editing, raw only on the caret's lines
+  int m_previewFirst = -1;
+  int m_previewLast = -1;
   bool m_pickingEditorFont = true;
   Timer m_saveTimer;
   Timer m_pollTimer;

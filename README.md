@@ -5,7 +5,8 @@ working on the same vaults. A *carnet* is a notebook. The icon is a gold noteboo
 bookmark on an indigo disc, alongside Lucarne, Lueur, Veilleuse, Rossignol, Clarté, Cadastre,
 Vigie, Sillage, Diapason, Gigogne and Luciole.
 
-It uses the pinned Noctalia UI toolkit from Luciole (with Lucarne's editor patches), without
+It uses the pinned Noctalia UI toolkit from Luciole (with Lucarne's editor patches and a live
+preview patch that measures the caret from the formatted text), without
 GTK or Qt. It appears as **Notes** in launchers; its app ID is `local.carnet.Notes`.
 
 ## Obsidian compatibility
@@ -34,7 +35,9 @@ the same vault works in Obsidian on a phone and in Carnet here:
   all tags with counts, all properties, and the note's outline (click a heading to jump to it).
 - **Graph view** (ribbon or command palette): every note and the links between them. Drag to
   pan, scroll to zoom, hover to light a note's neighbours, click to open it.
-- **Edit / Reading** toggle (Ctrl+E): the editor shows the Markdown with colours; reading view
+- **Edit / Reading** toggle (Ctrl+E): the editor works like Obsidian's live preview, with
+  headings, bold, italic, links, highlights, code and tasks shown formatted and their Markdown
+  marks hidden except on the line being edited (a setting turns this off); reading view
   renders headings, lists, clickable tasks, callouts, quotes, tables, code, properties and
   links.
 - **Right-click in the editor**: add a link or an external link; Format (bold, italic,

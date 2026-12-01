@@ -332,6 +332,12 @@ void Window::filterDialog() {
     section("Editing view");
     line("Font", fontButton(true));
     line("Size", sizeStepper(true));
+    line("Live preview (formatting shown while editing)",
+         ui::checkbox({.checked = m_livePreview, .onChange = [this](bool on) {
+                         m_livePreview = on;
+                         saveSettings();
+                         applyFonts();
+                       }}));
     section("Reading view");
     line("Font", fontButton(false));
     line("Size", sizeStepper(false));

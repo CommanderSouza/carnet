@@ -2,6 +2,7 @@
 #include "markdown.h"
 
 #include <cstdlib>
+#include <pango/pango.h>
 
 using namespace carnet::md;
 
@@ -45,5 +46,20 @@ int main() {
   const auto marked = highlight("# H\ntext [[L]]", colors);
   check(marked.find("<span foreground=\"#aaaaff\"># H</span>") != std::string::npos, "heading colour");
   check(marked.find("[[L]]</span>") != std::string::npos, "link colour");
+  // Live preview: same characters, markers hidden away from the caret, raw on its line.
+  const auto source = std::string("# Title\nSome **bold** [[Note|alias]]\n- [ ] task\n");
+  const auto live = livePreview(source, colors, 99, 99);
+  const auto plain = [](const std::string& markup) {
+    char* text = nullptr;
+    pango_parse_markup(markup.c_str(), -1, 0, nullptr, &text, nullptr, nullptr);
+    std::string out = text ? text : "<invalid>";
+    g_free(text);
+    return out;
+  };
+  check(plain(live) == source, "live preview keeps every character");
+  check(live.find("size=\"170%\"") != std::string::npos, "heading is larger");
+  check(live.find("<span size=\"1%\" fgalpha=\"1%\">**</span>") != std::string::npos, "bold markers hidden");
+  check(plain(livePreview(source, colors, 1, 1)) == source, "caret line keeps every character");
+  check(livePreview(source, colors, 1, 1).find("fgalpha=\"1%\">**") == std::string::npos, "caret line shows markers");
   return failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }

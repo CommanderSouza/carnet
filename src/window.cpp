@@ -217,7 +217,9 @@ void Window::buildMain() {
   editor->setSurfaceOpacity(0.0F); // the pane shows through, the same as in reading view
   editor->setHorizontalPadding(Style::spaceSm);
   editor->setLineEnding("\n");
-  editor->setHighlight([this](std::string_view text) { return md::highlight(text, colors()); });
+  editor->setHighlight([this](std::string_view text) {
+    return m_livePreview ? md::livePreview(text, colors(), m_previewFirst, m_previewLast) : md::highlight(text, colors());
+  });
   editor->setOnChange([this](const std::string& text) { edited(text); });
   m_editorLayer->addChild(std::move(editor));
   m_root->addChild(std::move(layer));
@@ -364,6 +366,21 @@ void Window::prepareFrame() {
   const float column = std::min(m_readableLine ? readableWidth : 100000.0F, mainWidth - 2 * Style::spaceLg);
   const float columnLeft = left + (mainWidth - column) / 2;
   place(renderer, *m_editorLayer, left, bodyTop, mainWidth, bodyHeight);
+  // Live preview: the caret's lines show raw Markdown; re-render when the caret changes line.
+  if (m_livePreview && m_editorLayer->visible()) {
+    const auto& value = m_editor->value();
+    const auto lineOf = [&value](std::size_t offset) {
+      offset = std::min(offset, value.size());
+      return static_cast<int>(std::count(value.begin(), value.begin() + static_cast<std::ptrdiff_t>(offset), '\n'));
+    };
+    const int a = lineOf(m_editor->anchorOffset());
+    const int b = lineOf(m_editor->cursorOffset());
+    if (std::min(a, b) != m_previewFirst || std::max(a, b) != m_previewLast) {
+      m_previewFirst = std::min(a, b);
+      m_previewLast = std::max(a, b);
+      m_editor->refreshHighlight();
+    }
+  }
   // Both views span the pane, so their scrollbars sit at its right edge; the text is centred
   // by padding inside them instead.
   (void)columnLeft;
@@ -603,6 +620,8 @@ void Window::fadeIn(Node& node) {
 void Window::applyFonts() {
   m_editor->setFontFamily(m_editorFont);
   m_editor->setFontSize(m_editorSize);
+  m_editor->setMarkupGeometry(m_livePreview);
+  m_editor->refreshHighlight();
   m_shownPath.clear();
   if (!m_tabs.empty()) {
     showCurrent();
@@ -715,6 +734,7 @@ void Window::loadSettings() {
       m_readingSize = static_cast<float>(std::clamp<gint64>(
           json_object_get_int_member_with_default(object, "readingSize", 16), 10, 32));
       m_readableLine = json_object_get_boolean_member_with_default(object, "readableLine", true);
+      m_livePreview = json_object_get_boolean_member_with_default(object, "livePreview", true);
       m_rightOpen = json_object_get_boolean_member_with_default(object, "rightBar", false);
       m_rightProgress = m_rightOpen ? 1.0F : 0.0F;
       m_rightByCount = json_object_get_boolean_member_with_default(object, "rightByCount", false);
@@ -779,6 +799,7 @@ void Window::saveSettings() const {
   json_object_set_string_member(object, "readingFont", m_readingFont.c_str());
   json_object_set_int_member(object, "readingSize", static_cast<gint64>(m_readingSize));
   json_object_set_boolean_member(object, "readableLine", m_readableLine);
+  json_object_set_boolean_member(object, "livePreview", m_livePreview);
   json_object_set_boolean_member(object, "rightBar", m_rightOpen);
   json_object_set_boolean_member(object, "rightByCount", m_rightByCount);
   json_object_set_int_member(object, "rightPanel", static_cast<gint64>(m_rightPanel));

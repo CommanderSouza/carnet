@@ -47,6 +47,10 @@ std::vector<Run> parseInline(std::string_view text, const Colors& colors);
 // Pango markup for the editor: same text, coloured (no size or weight changes, so the
 // caret stays where the plain text puts it).
 std::string highlight(std::string_view text, const Colors& colors);
+// Obsidian's live preview for the editor: formatting rendered and its markers hidden on every
+// line except lines first..last (where the caret is), which show the raw Markdown. Characters are
+// never added or removed, only styled, so offsets stay those of the text.
+std::string livePreview(std::string_view text, const Colors& colors, int first, int last);
 // Words and characters of the body, as Obsidian's status bar counts them.
 std::pair<int, int> counts(std::string_view text);
 // Flips "- [ ]" and "- [x]" on a 0-based line; returns the text unchanged otherwise.
