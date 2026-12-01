@@ -105,11 +105,11 @@ void Window::openEditorMenu(float x, float y) {
       {.id = ParagraphMenu, .label = "Paragraph", .hasSubmenu = true, .glyph = "heading"},
       {.id = InsertMenu, .label = "Insert", .hasSubmenu = true, .glyph = "plus"},
       {.label = "", .separator = true},
-      {.id = Cut, .label = "Cut", .enabled = selection, .shortcut = "Ctrl+X"},
-      {.id = Copy, .label = "Copy", .enabled = selection, .shortcut = "Ctrl+C"},
-      {.id = Paste, .label = "Paste", .shortcut = "Ctrl+V"},
-      {.id = PastePlain, .label = "Paste as plain text", .shortcut = "Ctrl+Shift+V"},
-      {.id = SelectAll, .label = "Select all", .shortcut = "Ctrl+A"},
+      {.id = Cut, .label = "Cut", .enabled = selection, .glyph = "cut", .shortcut = "Ctrl+X"},
+      {.id = Copy, .label = "Copy", .enabled = selection, .glyph = "copy", .shortcut = "Ctrl+C"},
+      {.id = Paste, .label = "Paste", .glyph = "clipboard", .shortcut = "Ctrl+V"},
+      {.id = PastePlain, .label = "Paste as plain text", .glyph = "clipboard-text", .shortcut = "Ctrl+Shift+V"},
+      {.id = SelectAll, .label = "Select all", .glyph = "select-all", .shortcut = "Ctrl+A"},
   });
   m_menu->setOnActivate([this](const ContextMenuControlEntry& entry) {
     const int id = entry.id;
@@ -142,7 +142,7 @@ void Window::openSubmenu(int id, float rowY) {
         {.id = Math, .label = "Math", .glyph = "math", .shortcut = "$"},
         {.id = Comment, .label = "Comment", .glyph = "message", .shortcut = "%%"},
         {.label = "", .separator = true},
-        {.id = ClearFormatting, .label = "Clear formatting"},
+        {.id = ClearFormatting, .label = "Clear formatting", .glyph = "clear-formatting"},
     };
   } else if (id == ParagraphMenu) {
     // The kind of the line under the caret gets the check, as in Obsidian.
@@ -151,18 +151,18 @@ void Window::openSubmenu(int id, float rowY) {
     const auto start = caret == 0 ? 0 : text.rfind('\n', caret - 1) + 1;
     const int kind = lineKind(std::string_view(text).substr(start, text.find('\n', start) - start));
     entries = {
-        {.id = Bullet, .label = "Bullet list", .radio = true, .toggleState = kind == Bullet ? 1 : 0},
-        {.id = Numbered, .label = "Numbered list", .radio = true, .toggleState = kind == Numbered ? 1 : 0},
-        {.id = Task, .label = "Task list", .radio = true, .toggleState = kind == Task ? 1 : 0},
+        {.id = Bullet, .label = "Bullet list", .radio = true, .toggleState = kind == Bullet ? 1 : 0, .glyph = "list"},
+        {.id = Numbered, .label = "Numbered list", .radio = true, .toggleState = kind == Numbered ? 1 : 0, .glyph = "list-numbers"},
+        {.id = Task, .label = "Task list", .radio = true, .toggleState = kind == Task ? 1 : 0, .glyph = "list-check"},
         {.label = "", .separator = true},
     };
     for (int level = 1; level <= 6; ++level) {
       entries.push_back({.id = Heading1 + level - 1, .label = std::format("Heading {}", level), .radio = true,
-                         .toggleState = kind == Heading1 + level - 1 ? 1 : 0});
+                         .toggleState = kind == Heading1 + level - 1 ? 1 : 0, .glyph = std::format("h-{}", level)});
     }
-    entries.push_back({.id = Body, .label = "Body", .radio = true, .toggleState = kind == Body ? 1 : 0});
+    entries.push_back({.id = Body, .label = "Body", .radio = true, .toggleState = kind == Body ? 1 : 0, .glyph = "align-left"});
     entries.push_back({.label = "", .separator = true});
-    entries.push_back({.id = Quote, .label = "Quote", .radio = true, .toggleState = kind == Quote ? 1 : 0});
+    entries.push_back({.id = Quote, .label = "Quote", .radio = true, .toggleState = kind == Quote ? 1 : 0, .glyph = "blockquote"});
   } else if (id == InsertMenu) {
     entries = {
         {.id = Footnote, .label = "Footnote", .glyph = "note"},

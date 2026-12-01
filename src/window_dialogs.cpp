@@ -357,7 +357,7 @@ void Window::filterDialog() {
       m_syncPassword = value;
       m_syncPasswordDirty = true;
     });
-    line("Sync on start and on change", ui::checkbox({.checked = m_syncEnabled, .onChange = [this](bool on) {
+    line("Sync on start and on change", ui::toggle({.checked = m_syncEnabled, .onChange = [this](bool on) {
                                                         m_syncEnabled = on;
                                                         storePassword();
                                                         if (on) {
@@ -385,7 +385,7 @@ void Window::filterDialog() {
                                       .fontSize = Style::fontSizeCaption,
                                       .color = colorSpecFromRole(ColorRole::OnSurfaceVariant, 0.8F), .maxLines = 4}));
     section("Layout");
-    line("Readable line length", ui::checkbox({.checked = m_readableLine, .onChange = [this](bool on) {
+    line("Readable line length", ui::toggle({.checked = m_readableLine, .onChange = [this](bool on) {
                                                  m_readableLine = on;
                                                  saveSettings();
                                                  m_surface.requestLayout();

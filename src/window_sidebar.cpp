@@ -341,7 +341,9 @@ void Window::openMenu(Menu menu, std::string path, float x, float y) {
                                   : item == graphTab ? std::string("Graph view")
                                   : item == cardsTab ? std::string("Cards View")
                                                      : noteName(item),
-                         .radio = true, .toggleState = i == m_selected ? 1 : 0});
+                         .radio = true, .toggleState = i == m_selected ? 1 : 0,
+                         .glyph = item.empty() ? "plus" : item == graphTab ? "affiliate" : item == cardsTab ? "layout-grid"
+                                                                                                         : "file-text"});
     }
     m_menu->setOnActivate([this](const ContextMenuControlEntry& entry) {
       const int id = entry.id;
