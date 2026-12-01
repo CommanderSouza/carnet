@@ -33,6 +33,8 @@ the same vault works in Obsidian on a phone and in Carnet here:
   renders headings, lists, clickable tasks, callouts, quotes, tables, code, properties and
   links.
 - **Status bar**: backlinks, words and characters.
+- **Settings** (the gear at the bottom of the sidebar): font and size for the editing view and
+  for the reading view, and readable line length.
 - Notes save by themselves shortly after typing stops. Changes made by other apps (Obsidian,
   a sync client) are picked up within two seconds.
 

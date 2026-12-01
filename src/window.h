@@ -35,6 +35,9 @@ typedef struct _XdpPortal XdpPortal;
 
 namespace carnet {
 
+// Quiet list rows like Obsidian's: no fill until hovered, a soft grey when selected.
+void styleRow(Button& button, bool selected);
+
 // The Obsidian-style window: icon ribbon, sidebar (files, search, bookmarks) with the vault
 // switcher, note tabs in the header, and each note in an editing or reading view.
 class Window {
@@ -56,7 +59,7 @@ private:
 
   enum class Panel { Files, Search, Bookmarks };
   enum class Mode { Edit, Read };
-  enum class Dialog { None, Switcher, Commands, Rename, NewFolder, Delete, Shortcuts };
+  enum class Dialog { None, Switcher, Commands, Rename, NewFolder, Delete, Shortcuts, Settings, FontPicker };
   enum class Menu { None, Note, Tree, Vault };
 
   struct Tab {
@@ -94,6 +97,8 @@ private:
   void showNotice(std::string text, bool error = false);
   void setSidebar(bool open);
   md::Colors colors() const;
+  void applyFonts();
+  void fadeIn(Node& node);
 
   // window_sidebar.cpp
   void buildSidebar();
@@ -155,6 +160,16 @@ private:
   std::set<std::string> m_collapsed;
   Panel m_panel = Panel::Files;
   bool m_sidebarOpen = true;
+  float m_sidebarProgress = 1.0F; // animated width share of the sidebar
+  float m_pointerX = 0.0F;
+  float m_pointerY = 0.0F;
+  // Settings
+  std::string m_editorFont;  // empty: the system font
+  std::string m_readingFont;
+  float m_editorSize = 16.0F;
+  float m_readingSize = 16.0F;
+  bool m_readableLine = true;
+  bool m_pickingEditorFont = true;
   Timer m_saveTimer;
   Timer m_pollTimer;
   Timer m_searchTimer;
@@ -177,7 +192,13 @@ private:
   ScrollView* m_bookmarkList = nullptr;
   Button* m_vaultButton = nullptr;
   Button* m_helpButton = nullptr;
+  Button* m_settingsButton = nullptr;
+  Box* m_divider = nullptr;
   // Main
+  Box* m_pane = nullptr;      // the rounded surface the notes sit on
+  Box* m_statusBox = nullptr;
+  Box* m_feet[4] = {};        // the curves joining the active tab to the pane
+  Flex* m_activeChip = nullptr;
   Flex* m_nav = nullptr;
   Button* m_backButton = nullptr;
   Button* m_forwardButton = nullptr;

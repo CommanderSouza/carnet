@@ -7,6 +7,7 @@
 #include "render/render_context.h"
 #include "ui/builders.h"
 #include "ui/controls/context_menu.h"
+#include "ui/controls/button.h"
 #include "ui/controls/input.h"
 #include "wayland/wayland_connection.h"
 
@@ -46,6 +47,18 @@ std::unique_ptr<Button> iconButton(Button** out, const char* glyph, const char* 
 }
 
 } // namespace
+
+void styleRow(Button& button, bool selected) {
+  const auto ink = colorSpecFromRole(ColorRole::OnSurface);
+  const auto quiet = colorSpecFromRole(ColorRole::OnSurfaceVariant);
+  Button::ButtonPalette palette;
+  palette.normal = {selected ? colorSpecFromRole(ColorRole::OnSurface, 0.10F) : clearColorSpec(), clearColorSpec(),
+                    selected ? ink : quiet};
+  palette.hover = {colorSpecFromRole(ColorRole::OnSurface, selected ? 0.13F : 0.06F), clearColorSpec(), ink};
+  palette.pressed = {colorSpecFromRole(ColorRole::OnSurface, 0.16F), clearColorSpec(), ink};
+  palette.disabled = {clearColorSpec(), clearColorSpec(), quiet};
+  button.setCustomPalette(palette);
+}
 
 Window::Window(WaylandConnection& connection, RenderContext& renderer, TextInputService& textInput,
                std::string vault)
@@ -87,6 +100,7 @@ Window::Window(WaylandConnection& connection, RenderContext& renderer, TextInput
     fs::create_directories(home);
     openVault(home);
   }
+  applyFonts();
   // Other apps (Obsidian, sync clients) may change files; look every two seconds.
   m_pollTimer.startRepeating(std::chrono::seconds(2), [this] { pollChanges(); });
 }
@@ -112,7 +126,8 @@ md::Colors Window::colors() const {
 
 void Window::buildScene() {
   m_root = std::make_unique<ManualBox>();
-  m_root->setFill(colorSpecFromRole(ColorRole::Surface));
+  // The chrome (ribbon, sidebar, tab bar) shares one tone; notes sit on a darker pane.
+  m_root->setFill(colorSpecFromRole(ColorRole::SurfaceContainer));
   m_root->setAnimationManager(&m_animations);
   buildMain();
   buildSidebar();
@@ -145,7 +160,7 @@ void Window::buildScene() {
 }
 
 void Window::buildHeader() {
-  auto header = ui::box({.out = &m_header, .fill = colorSpecFromRole(ColorRole::SurfaceContainer)});
+  auto header = ui::box({.out = &m_header, .fill = clearColorSpec()});
   header->addChild(iconButton(&m_sidebarButton, "layout-sidebar", "Toggle sidebar",
                               [this] { setSidebar(!m_sidebarOpen); }));
   const char* glyphs[] = {"folder", "search", "bookmark"};
@@ -161,10 +176,20 @@ void Window::buildHeader() {
     DeferredCall::callLater([this] { newTab(); });
   }));
   m_root->addChild(std::move(header));
+  // The active tab flows into the pane through two inverse curves: a pane-coloured square
+  // under a chrome-coloured square with one rounded corner.
+  for (int i = 0; i < 4; ++i) {
+    const bool cover = i % 2 == 1;
+    auto foot = ui::box({.out = &m_feet[i], .fill = colorSpecFromRole(cover ? ColorRole::SurfaceContainer
+                                                                              : ColorRole::Surface)});
+    m_root->addChild(std::move(foot));
+  }
+  m_feet[1]->setRadii(Radii(0.0F, 0.0F, Style::radiusMd, 0.0F));
+  m_feet[3]->setRadii(Radii(0.0F, 0.0F, 0.0F, Style::radiusMd));
 
   // The ribbon: one click to the things used most, like Obsidian's left bar.
   auto ribbon = ui::column({.out = &m_ribbon, .align = FlexAlign::Center, .gap = Style::spaceXs,
-                            .paddingV = Style::spaceSm, .fill = colorSpecFromRole(ColorRole::SurfaceContainer)});
+                            .paddingV = Style::spaceSm, .fill = clearColorSpec()});
   ribbon->addChild(iconButton(nullptr, "files", "Quick switcher (Ctrl+O)",
                               [this] { openDialog(Dialog::Switcher); }));
   ribbon->addChild(iconButton(nullptr, "file-plus", "New note (Ctrl+N)", [this] { newNote(); }));
@@ -175,6 +200,9 @@ void Window::buildHeader() {
 }
 
 void Window::buildMain() {
+  m_root->addChild(ui::box({.out = &m_pane, .fill = colorSpecFromRole(ColorRole::Surface)}));
+  m_pane->setRadii(Radii(Style::radiusLg, 0.0F, 0.0F, 0.0F));
+
   // The editor: plain Markdown with colours; the text stays exactly what is on disk.
   auto layer = std::make_unique<ManualBox>();
   m_editorLayer = layer.get();
@@ -184,8 +212,8 @@ void Window::buildMain() {
   editor->setMultiline(true);
   editor->setWrap(true);
   editor->setFrameVisible(false);
+  editor->setSurfaceOpacity(0.0F); // the pane shows through, the same as in reading view
   editor->setHorizontalPadding(Style::spaceSm);
-  editor->setFontSize(Style::fontSizeBody + 1.0F);
   editor->setLineEnding("\n");
   editor->setHighlight([this](std::string_view text) { return md::highlight(text, colors()); });
   editor->setOnChange([this](const std::string& text) { edited(text); });
@@ -233,6 +261,8 @@ void Window::buildMain() {
     openMenu(Menu::Note, tab().path, x + Style::controlHeightSm, y + Style::controlHeightSm + 2.0F);
   }));
   m_root->addChild(std::move(nav));
+  m_root->addChild(ui::box({.out = &m_statusBox, .fill = colorSpecFromRole(ColorRole::SurfaceContainer)}));
+  m_statusBox->setRadii(Radii(Style::radiusMd, 0.0F, 0.0F, 0.0F));
   m_root->addChild(ui::label({.out = &m_status, .fontSize = Style::fontSizeCaption, .fontFeatures = "tnum=1",
                               .color = colorSpecFromRole(ColorRole::OnSurfaceVariant), .maxLines = 1}));
 }
@@ -244,7 +274,8 @@ void Window::prepareFrame() {
   m_root->arrange(renderer, {0, 0, width, height});
   const float button = Style::controlHeightSm;
   const float pad = Style::spaceSm;
-  const float side = m_sidebarOpen ? std::min(sidebarWidth, width * 0.4F) : 0.0F;
+  const float fullSide = std::min(sidebarWidth, width * 0.4F);
+  const float side = fullSide * m_sidebarProgress;
   const float left = ribbonWidth + side;
 
   // Header: sidebar toggle and panel buttons above the sidebar, tabs above the notes.
@@ -256,20 +287,45 @@ void Window::prepareFrame() {
     m_panelButtons[i]->setSelected(m_sidebarOpen && static_cast<int>(m_panel) == i);
     place(renderer, *m_panelButtons[i], ribbonWidth + pad + i * (button + 2.0F), buttonY, button, button);
   }
-  const float tabsLeft = left + pad;
+  const float tabsLeft = left + Style::radiusMd + 2.0F;
   const float tabsRight = width - pad - button - pad;
   const auto tabsSize = m_tabStrip->measure(renderer, {.maxWidth = std::max(1.0F, tabsRight - tabsLeft)});
   const float tabsWidth = std::min(tabsSize.width, std::max(1.0F, tabsRight - tabsLeft));
   place(renderer, *m_tabStrip, tabsLeft, headerHeight - tabsSize.height, tabsWidth, tabsSize.height);
   place(renderer, *m_newTabButton, tabsLeft + tabsWidth + 2.0F, buttonY, button, button);
+  // Feet beside the active tab, if it is on screen.
+  for (Box* foot : m_feet) {
+    foot->setVisible(false);
+  }
+  if (m_activeChip) {
+    float chipX = 0.0F;
+    float chipY = 0.0F;
+    Node::absolutePosition(m_activeChip, chipX, chipY);
+    const float r = Style::radiusMd;
+    const float bottom = chipY + m_activeChip->height();
+    if (m_activeChip->width() > 0.0F && bottom >= headerHeight - 1.0F) {
+      const float xs[2] = {chipX - r, chipX + m_activeChip->width()};
+      for (int i = 0; i < 4; ++i) {
+        m_feet[i]->setVisible(true);
+        place(renderer, *m_feet[i], xs[i / 2], headerHeight - r, r, r);
+      }
+    }
+  }
 
   place(renderer, *m_ribbon, 0, headerHeight, ribbonWidth, height - headerHeight);
-  m_sidebar->setVisible(m_sidebarOpen);
-  if (m_sidebarOpen) {
+  m_sidebar->setVisible(side > 0.5F);
+  m_divider->setVisible(side > 0.5F);
+  if (side > 0.5F) {
+    // The sidebar slides: its contents keep their full width and the box clips them.
     place(renderer, *m_sidebar, ribbonWidth, headerHeight, side, height - headerHeight);
+    place(renderer, *m_divider, ribbonWidth, headerHeight + Style::spaceSm, 1.0F, height - headerHeight - 2 * Style::spaceSm);
     // window_sidebar.cpp lays out the inside through the same rectangle.
     const float h = height - headerHeight;
     const float tools = 40.0F;
+    const float sideBefore = side;
+    {
+      const float side = fullSide; // inner layout at full width
+      (void)sideBefore;
     const float footer = 46.0F;
     place(renderer, *m_fileTools, 0, 0, side, tools);
     for (ScrollView* list : {m_tree, m_bookmarkList}) {
@@ -279,16 +335,19 @@ void Window::prepareFrame() {
     place(renderer, *m_searchInput, pad, (tools - button) / 2 + 2.0F, side - 2 * pad, button);
     place(renderer, *m_searchResults, 0, tools, side, std::max(1.0F, h - tools - footer));
     m_searchResults->setFrameSize(side, std::max(1.0F, h - tools - footer));
-    place(renderer, *m_vaultButton, pad, h - footer + (footer - button) / 2, side - 3 * pad - button, button);
-    place(renderer, *m_helpButton, side - pad - button, h - footer + (footer - button) / 2, button, button);
+    place(renderer, *m_vaultButton, pad, h - footer + (footer - button) / 2, side - 4 * pad - 2 * button, button);
+    place(renderer, *m_helpButton, side - 2 * (pad + button), h - footer + (footer - button) / 2, button, button);
+    place(renderer, *m_settingsButton, side - pad - button, h - footer + (footer - button) / 2, button, button);
+    }
   }
 
   // The note: navigation row, then the editor or reader at a readable width, then counts.
   const float mainWidth = std::max(1.0F, width - left);
+  place(renderer, *m_pane, left, headerHeight, mainWidth, height - headerHeight);
   place(renderer, *m_nav, left, headerHeight, mainWidth, navHeight);
   const float bodyTop = headerHeight + navHeight;
   const float bodyHeight = std::max(1.0F, height - bodyTop - statusHeight);
-  const float column = std::min(readableWidth, mainWidth - 2 * Style::spaceLg);
+  const float column = std::min(m_readableLine ? readableWidth : 100000.0F, mainWidth - 2 * Style::spaceLg);
   const float columnLeft = left + (mainWidth - column) / 2;
   place(renderer, *m_editorLayer, left, bodyTop, mainWidth, bodyHeight);
   place(renderer, *m_editor, columnLeft - left, 0, std::max(1.0F, column), bodyHeight);
@@ -301,7 +360,10 @@ void Window::prepareFrame() {
           size.width, size.height);
   }
   m_status->measure(renderer);
-  place(renderer, *m_status, width - m_status->width() - Style::spaceLg,
+  m_statusBox->setVisible(!m_status->text().empty());
+  const float pillWidth = m_status->width() + 2 * Style::spaceMd;
+  place(renderer, *m_statusBox, width - pillWidth, height - statusHeight, pillWidth, statusHeight);
+  place(renderer, *m_status, width - pillWidth + Style::spaceMd,
         height - statusHeight + (statusHeight - m_status->height()) / 2, m_status->width(), m_status->height());
 
   if (m_notice->visible()) {
@@ -338,6 +400,8 @@ void Window::pointer(const PointerEvent& event) {
   }
   const auto x = static_cast<float>(event.sx);
   const auto y = static_cast<float>(event.sy);
+  m_pointerX = x;
+  m_pointerY = y;
   switch (event.type) {
   case PointerEvent::Type::Enter: m_input.pointerEnter(x, y, event.serial); break;
   case PointerEvent::Type::Leave: m_input.pointerLeave(); break;
@@ -440,9 +504,35 @@ void Window::key(const KeyboardEvent& event) {
 }
 
 void Window::setSidebar(bool open) {
+  if (open == m_sidebarOpen) {
+    return;
+  }
   m_sidebarOpen = open;
   saveSettings();
-  m_surface.requestLayout();
+  // Slide rather than jump, like Obsidian's sidebar.
+  m_animations.animate(m_sidebarProgress, open ? 1.0F : 0.0F, 180.0F, Easing::EaseOutCubic,
+                       [this](float value) {
+                         m_sidebarProgress = value;
+                         m_surface.requestLayout();
+                       },
+                       {}, &m_sidebarProgress);
+}
+
+void Window::fadeIn(Node& node) {
+  node.setOpacity(0.0F);
+  m_animations.animate(0.0F, 1.0F, 140.0F, Easing::EaseOutQuad, [this, &node](float value) {
+    node.setOpacity(value);
+    m_surface.requestRedraw();
+  }, {}, &node);
+}
+
+void Window::applyFonts() {
+  m_editor->setFontFamily(m_editorFont);
+  m_editor->setFontSize(m_editorSize);
+  m_shownPath.clear();
+  if (!m_tabs.empty()) {
+    showCurrent();
+  }
 }
 
 void Window::openVault(const fs::path& root) {
@@ -543,6 +633,14 @@ void Window::loadSettings() {
     if (node && JSON_NODE_HOLDS_OBJECT(node)) {
       JsonObject* object = json_node_get_object(node);
       m_sidebarOpen = json_object_get_boolean_member_with_default(object, "sidebar", true);
+      m_sidebarProgress = m_sidebarOpen ? 1.0F : 0.0F;
+      m_editorFont = json_object_get_string_member_with_default(object, "editorFont", "");
+      m_readingFont = json_object_get_string_member_with_default(object, "readingFont", "");
+      m_editorSize = static_cast<float>(std::clamp<gint64>(
+          json_object_get_int_member_with_default(object, "editorSize", 16), 10, 32));
+      m_readingSize = static_cast<float>(std::clamp<gint64>(
+          json_object_get_int_member_with_default(object, "readingSize", 16), 10, 32));
+      m_readableLine = json_object_get_boolean_member_with_default(object, "readableLine", true);
       m_panel = static_cast<Panel>(std::clamp<gint64>(json_object_get_int_member_with_default(object, "panel", 0), 0, 2));
       if (json_object_has_member(object, "vaults")) {
         JsonArray* vaults = json_object_get_array_member(object, "vaults");
@@ -597,6 +695,11 @@ void Window::saveSettings() const {
   JsonObject* object = json_object_new();
   json_object_set_boolean_member(object, "sidebar", m_sidebarOpen);
   json_object_set_int_member(object, "panel", static_cast<gint64>(m_panel));
+  json_object_set_string_member(object, "editorFont", m_editorFont.c_str());
+  json_object_set_int_member(object, "editorSize", static_cast<gint64>(m_editorSize));
+  json_object_set_string_member(object, "readingFont", m_readingFont.c_str());
+  json_object_set_int_member(object, "readingSize", static_cast<gint64>(m_readingSize));
+  json_object_set_boolean_member(object, "readableLine", m_readableLine);
   JsonArray* vaults = json_array_new();
   for (const auto& vault : m_knownVaults) {
     json_array_add_string_element(vaults, vault.c_str());

@@ -4,6 +4,8 @@
 #include "ui/builders.h"
 #include "ui/controls/input.h"
 
+#include <pango/pangocairo.h>
+
 #include <algorithm>
 #include <format>
 #include <linux/input-event-codes.h>
@@ -12,6 +14,26 @@ namespace carnet {
 namespace {
 
 constexpr std::size_t maxRows = 12;
+
+// Installed font families, sorted, read once from Pango.
+const std::vector<std::string>& fontFamilies() {
+  static const std::vector<std::string> families = [] {
+    std::vector<std::string> out;
+    PangoFontFamily** list = nullptr;
+    int count = 0;
+    pango_font_map_list_families(pango_cairo_font_map_get_default(), &list, &count);
+    for (int i = 0; i < count; ++i) {
+      out.emplace_back(pango_font_family_get_name(list[i]));
+    }
+    g_free(list);
+    std::ranges::sort(out, [](const std::string& a, const std::string& b) {
+      return g_ascii_strcasecmp(a.c_str(), b.c_str()) < 0;
+    });
+    out.erase(std::unique(out.begin(), out.end()), out.end());
+    return out;
+  }();
+  return families;
+}
 
 std::string lowered(std::string_view text) {
   std::string out(text);
@@ -81,6 +103,7 @@ std::vector<Window::Command> Window::commands() {
       {"Go forward", "arrow-right", "Alt+→", [this] { goBack(true); }},
       {"Open another vault…", "folder-open", "", [this] { chooseVault(); }},
       {"Toggle fullscreen", "maximize", "F11", [this] { m_surface.toggleFullscreen(); }},
+      {"Settings", "settings", "", [this] { DeferredCall::callLater([this] { openDialog(Dialog::Settings); }); }},
       {"Keyboard shortcuts", "keyboard", "F1", [this] { DeferredCall::callLater([this] { openDialog(Dialog::Shortcuts); }); }},
   };
 }
@@ -93,12 +116,12 @@ void Window::openDialog(Dialog dialog, std::string path) {
   saveNow();
   m_dialogKind = dialog;
   m_dialogPath = std::move(path);
-  const bool picker = dialog == Dialog::Switcher || dialog == Dialog::Commands;
+  const bool picker = dialog == Dialog::Switcher || dialog == Dialog::Commands || dialog == Dialog::FontPicker;
   const bool question = dialog == Dialog::Rename || dialog == Dialog::NewFolder || dialog == Dialog::Delete;
   m_dialogTitle->setVisible(!picker);
   m_dialogText->setVisible(dialog == Dialog::Delete);
-  m_dialogInput->setVisible(dialog != Dialog::Delete && dialog != Dialog::Shortcuts);
-  m_dialogList->setVisible(picker || dialog == Dialog::Shortcuts);
+  m_dialogInput->setVisible(dialog != Dialog::Delete && dialog != Dialog::Shortcuts && dialog != Dialog::Settings);
+  m_dialogList->setVisible(picker || dialog == Dialog::Shortcuts || dialog == Dialog::Settings);
   m_dialogActions->setVisible(question);
   m_dialogInput->setValue("");
   switch (dialog) {
@@ -127,7 +150,14 @@ void Window::openDialog(Dialog dialog, std::string path) {
     m_dialogConfirm->setVariant(ButtonVariant::Destructive);
     break;
   case Dialog::Shortcuts: m_dialogTitle->setText("Keyboard Shortcuts"); break;
+  case Dialog::Settings: m_dialogTitle->setText("Settings"); break;
+  case Dialog::FontPicker:
+    m_dialogInput->setPlaceholder(m_pickingEditorFont ? "Font for editing…" : "Font for reading…");
+    break;
   case Dialog::None: return;
+  }
+  if (!m_shade->visible()) {
+    fadeIn(*m_shade);
   }
   m_shade->setVisible(true);
   if (m_dialogInput->visible()) {
@@ -172,6 +202,7 @@ void Window::filterDialog() {
                                    .color = colorSpecFromRole(ColorRole::OnSurfaceVariant), .maxLines = 1,
                                    .ellipsize = TextEllipsize::Start}));
     button->setContentAlign(ButtonContentAlign::Start);
+    styleRow(*button, false);
     m_dialogList->addChild(std::move(line));
     m_choices.push_back(std::move(run));
     m_choiceButtons.push_back(button);
@@ -219,6 +250,82 @@ void Window::filterDialog() {
     }
     break;
   }
+  case Dialog::FontPicker: {
+    const auto needle = lowered(query);
+    addRow("System font", "", nullptr, [this] {
+      (m_pickingEditorFont ? m_editorFont : m_readingFont).clear();
+      saveSettings();
+      applyFonts();
+      DeferredCall::callLater([this] { openDialog(Dialog::Settings); });
+    });
+    for (const auto& family : fontFamilies()) {
+      if (m_choices.size() > maxRows) {
+        break;
+      }
+      if (needle.empty() || lowered(family).find(needle) != std::string::npos) {
+        addRow(family, "", nullptr, [this, family] {
+          (m_pickingEditorFont ? m_editorFont : m_readingFont) = family;
+          saveSettings();
+          applyFonts();
+          DeferredCall::callLater([this] { openDialog(Dialog::Settings); });
+        });
+        // Each family shows in its own face.
+        m_choiceButtons.back()->label()->setFontFamily(family);
+      }
+    }
+    break;
+  }
+  case Dialog::Settings: {
+    const auto section = [this](const char* text) {
+      m_dialogList->addChild(ui::label({.text = text, .fontSize = Style::fontSizeCaption,
+                                        .fontWeight = FontWeight::SemiBold,
+                                        .color = colorSpecFromRole(ColorRole::Primary)}));
+    };
+    const auto line = [this](const char* text, std::unique_ptr<Node> control) {
+      auto row = ui::row({.align = FlexAlign::Center, .gap = Style::spaceMd, .paddingV = 2.0F},
+                         ui::label({.text = text, .fontSize = Style::fontSizeBody,
+                                    .color = colorSpecFromRole(ColorRole::OnSurface), .flexGrow = 1.0F}));
+      row->addChild(std::move(control));
+      m_dialogList->addChild(std::move(row));
+    };
+    const auto fontButton = [this](bool editor) {
+      const auto& family = editor ? m_editorFont : m_readingFont;
+      auto button = ui::button({.text = family.empty() ? std::string("System font") : family,
+                                .glyph = "chevron-right", .fontSize = Style::fontSizeBody,
+                                .glyphSize = Style::baseGlyphSize, .controlHeight = Style::controlHeightSm,
+                                .variant = ButtonVariant::Outline, .minWidth = 200.0F,
+                                .onClick = [this, editor] {
+                                  m_pickingEditorFont = editor;
+                                  DeferredCall::callLater([this] { openDialog(Dialog::FontPicker); });
+                                }});
+      if (!family.empty()) {
+        button->label()->setFontFamily(family);
+      }
+      return button;
+    };
+    const auto sizeStepper = [this](bool editor) {
+      return ui::stepper({.minValue = 10, .maxValue = 32, .step = 1,
+                          .value = static_cast<int>(editor ? m_editorSize : m_readingSize), .valueSuffix = " px",
+                          .onValueChanged = [this, editor](int value) {
+                            (editor ? m_editorSize : m_readingSize) = static_cast<float>(value);
+                            saveSettings();
+                            applyFonts();
+                          }});
+    };
+    section("Editing view");
+    line("Font", fontButton(true));
+    line("Size", sizeStepper(true));
+    section("Reading view");
+    line("Font", fontButton(false));
+    line("Size", sizeStepper(false));
+    section("Layout");
+    line("Readable line length", ui::checkbox({.checked = m_readableLine, .onChange = [this](bool on) {
+                                                 m_readableLine = on;
+                                                 saveSettings();
+                                                 m_surface.requestLayout();
+                                               }}));
+    break;
+  }
   case Dialog::Shortcuts:
     for (const auto& [action, keys] : std::initializer_list<std::pair<const char*, const char*>>{
              {"New note", "Ctrl+N"}, {"Quick switcher", "Ctrl+O"}, {"Command palette", "Ctrl+P / F10"},
@@ -245,7 +352,7 @@ void Window::moveHighlight(int delta) {
   const auto count = static_cast<int>(m_choiceButtons.size());
   m_highlight = static_cast<std::size_t>(((static_cast<int>(m_highlight) + delta) % count + count) % count);
   for (std::size_t i = 0; i < m_choiceButtons.size(); ++i) {
-    m_choiceButtons[i]->setSelected(i == m_highlight);
+    styleRow(*m_choiceButtons[i], i == m_highlight);
   }
   m_surface.requestLayout();
 }
@@ -260,8 +367,10 @@ void Window::activate(std::size_t index) {
 void Window::confirmDialog() {
   switch (m_dialogKind) {
   case Dialog::Switcher:
-  case Dialog::Commands: activate(m_highlight); return;
-  case Dialog::Shortcuts: closeDialog(); return;
+  case Dialog::Commands:
+  case Dialog::FontPicker: activate(m_highlight); return;
+  case Dialog::Shortcuts:
+  case Dialog::Settings: closeDialog(); return;
   case Dialog::Rename: {
     const auto name = m_dialogInput->value();
     const auto from = m_dialogPath;

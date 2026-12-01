@@ -2,6 +2,7 @@
 
 #include "core/deferred_call.h"
 #include "ui/builders.h"
+#include "ui/controls/button.h"
 #include "ui/controls/input.h"
 
 #include <gio/gio.h>
@@ -143,20 +144,30 @@ void Window::rebuildTabs() {
   while (!m_tabStrip->children().empty()) {
     m_tabStrip->removeChild(m_tabStrip->children().back().get());
   }
+  m_activeChip = nullptr;
   for (std::size_t i = 0; i < m_tabs.size(); ++i) {
     const bool selected = i == m_selected;
     const auto title = m_tabs[i].path.empty() ? std::string("New tab") : noteName(m_tabs[i].path);
+    // The active tab is cut from the same surface as the note below it.
     auto chip = ui::row({.align = FlexAlign::Center, .gap = 2.0F, .paddingH = Style::spaceXs,
                          .fill = selected ? colorSpecFromRole(ColorRole::Surface) : clearColorSpec(),
-                         .styleRadius = Style::radiusMd, .height = headerHeight - 8.0F});
+                         .height = headerHeight - 8.0F});
+    chip->setRadii(Radii(Style::radiusMd, Style::radiusMd, 0.0F, 0.0F));
+    if (selected) {
+      m_activeChip = chip.get();
+    }
     auto name = ui::button({.text = title, .fontSize = Style::fontSizeCaption + 1.0F,
                             .controlHeight = Style::controlHeightSm, .variant = ButtonVariant::Ghost,
                             .tooltip = m_tabs[i].path, .width = 150.0F,
                             .onClick = [this, i] { DeferredCall::callLater([this, i] { selectTab(i); }); }});
     name->setContentAlign(ButtonContentAlign::Start);
-    if (!selected) {
-      name->label()->setColor(colorSpecFromRole(ColorRole::OnSurfaceVariant));
-    }
+    Button::ButtonPalette quiet;
+    quiet.normal = {clearColorSpec(), clearColorSpec(),
+                    colorSpecFromRole(selected ? ColorRole::OnSurface : ColorRole::OnSurfaceVariant)};
+    quiet.hover = {clearColorSpec(), clearColorSpec(), colorSpecFromRole(ColorRole::OnSurface)};
+    quiet.pressed = quiet.hover;
+    quiet.disabled = quiet.normal;
+    name->setCustomPalette(quiet);
     chip->addChild(std::move(name));
     chip->addChild(ui::button({.glyph = "x", .glyphSize = 14.0F, .controlHeight = 22.0F,
                                .variant = ButtonVariant::Ghost, .tooltip = "Close tab (Ctrl+W)", .minWidth = 22.0F,
@@ -417,8 +428,13 @@ void Window::rebuildReader() {
   }
   const auto& text = note(tab().path).text;
   // The note name as a title, like Obsidian's inline title.
-  content.addChild(ui::label({.text = noteName(tab().path), .fontSize = 28.0F, .fontWeight = FontWeight::Bold,
-                              .color = colorSpecFromRole(ColorRole::OnSurface), .maxLines = 3}));
+  Label* title = nullptr;
+  content.addChild(ui::label({.out = &title, .text = noteName(tab().path), .fontSize = m_readingSize * 1.75F,
+                              .fontWeight = FontWeight::Bold, .color = colorSpecFromRole(ColorRole::OnSurface),
+                              .maxLines = 3}));
+  if (!m_readingFont.empty()) {
+    title->setFontFamily(m_readingFont);
+  }
   for (const auto& block : md::parse(text, colors())) {
     addBlock(content, block);
   }
@@ -439,6 +455,9 @@ void Window::addRuns(Flex& parent, const std::vector<md::Run>& runs, float fontS
                                .color = colorSpecFromRole(color), .maxLines = 0}));
     label->setUseMarkup(true);
     label->setText(markup);
+    if (!m_readingFont.empty()) {
+      label->setFontFamily(m_readingFont);
+    }
     return;
   }
   // Links need their own clickable pieces, so the paragraph flows word by word.
@@ -451,6 +470,9 @@ void Window::addRuns(Flex& parent, const std::vector<md::Run>& runs, float fontS
                                   .color = colorSpecFromRole(color), .maxLines = 1}));
         label->setUseMarkup(true);
         label->setText(word);
+        if (!m_readingFont.empty()) {
+          label->setFontFamily(m_readingFont);
+        }
       }
       continue;
     }
@@ -464,6 +486,9 @@ void Window::addRuns(Flex& parent, const std::vector<md::Run>& runs, float fontS
                                .onClick = [this, target] {
                                  DeferredCall::callLater([this, target] { openLink(target); });
                                }}));
+    if (!m_readingFont.empty()) {
+      link->label()->setFontFamily(m_readingFont);
+    }
     link->label()->setColor(colorSpecFromRole(run.kind == md::Run::Kind::Tag ? ColorRole::Secondary
                                               : missing                     ? ColorRole::OnSurfaceVariant
                                                                             : ColorRole::Primary));
@@ -473,10 +498,10 @@ void Window::addRuns(Flex& parent, const std::vector<md::Run>& runs, float fontS
 }
 
 void Window::addBlock(Flex& parent, const md::Block& block) {
-  const float body = Style::fontSizeBody + 1.0F;
+  const float body = m_readingSize;
   switch (block.kind) {
   case md::Block::Kind::Heading: {
-    static constexpr float sizes[] = {26.0F, 22.0F, 19.0F, 17.0F, 16.0F, 15.0F};
+    const float sizes[] = {body * 1.6F, body * 1.4F, body * 1.22F, body * 1.1F, body, body * 0.94F};
     parent.addChild(ui::label({.text = "", .height = block.level <= 2 ? 10.0F : 4.0F}));
     addRuns(parent, block.runs, sizes[std::clamp(block.level, 1, 6) - 1], true, ColorRole::OnSurface);
     break;
@@ -558,7 +583,7 @@ void Window::addBlock(Flex& parent, const md::Block& block) {
       auto line = ui::row({.align = FlexAlign::Start, .gap = Style::spaceMd, .padding = Style::spaceXs});
       for (const auto& cell : block.rows[r]) {
         auto content = ui::column({.align = FlexAlign::Stretch, .flexGrow = 1.0F});
-        addRuns(*content, cell, Style::fontSizeBody, r == 0, ColorRole::OnSurface);
+        addRuns(*content, cell, body * 0.94F, r == 0, ColorRole::OnSurface);
         line->addChild(std::move(content));
       }
       table->addChild(std::move(line));

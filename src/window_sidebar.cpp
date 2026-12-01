@@ -26,13 +26,18 @@ enum MenuId {
 };
 
 std::unique_ptr<Button> row(std::string text, const char* glyph, float indent, bool selected,
-                            std::function<void()> click, std::function<void()> rightClick = nullptr) {
+                            std::function<void()> click, std::function<void(float, float)> rightClick = nullptr) {
   auto button = ui::button({.text = std::move(text), .glyph = glyph ? std::optional<std::string>(glyph) : std::nullopt, .fontSize = Style::fontSizeBody,
                             .glyphSize = Style::baseGlyphSize - 2.0F, .controlHeight = 28.0F,
-                            .selected = selected, .variant = ButtonVariant::Ghost,
-                            .paddingRight = Style::spaceSm, .paddingLeft = Style::spaceSm + indent,
-                            .onClick = std::move(click), .onRightClick = std::move(rightClick)});
+                            .variant = ButtonVariant::Ghost, .paddingRight = Style::spaceSm,
+                            .paddingLeft = Style::spaceSm + indent, .radius = Style::radiusMd,
+                            .onClick = std::move(click)});
   button->setContentAlign(ButtonContentAlign::Start);
+  styleRow(*button, selected);
+  if (rightClick) {
+    // The menu opens where the pointer is, next to the row it belongs to.
+    button->setOnRightClickWithPointer([rightClick](float x, float y, std::uint32_t, std::uint32_t) { rightClick(x, y); });
+  }
   return button;
 }
 
@@ -48,7 +53,8 @@ void clear(ScrollView& list) {
 void Window::buildSidebar() {
   auto sidebar = std::make_unique<ManualBox>();
   m_sidebar = sidebar.get();
-  sidebar->setFill(colorSpecFromRole(ColorRole::SurfaceContainerLow));
+  sidebar->setFill(clearColorSpec());
+  sidebar->setClipChildren(true); // it slides open and closed
 
   auto tools = ui::row({.out = &m_fileTools, .align = FlexAlign::Center, .justify = FlexJustify::Center,
                         .gap = Style::spaceXs});
@@ -98,11 +104,16 @@ void Window::buildSidebar() {
                                   openMenu(Menu::Vault, {}, x, y);
                                 }}));
   m_vaultButton->setContentAlign(ButtonContentAlign::Start);
+  sidebar->addChild(ui::button({.out = &m_settingsButton, .glyph = "settings", .glyphSize = Style::baseGlyphSize,
+                                .controlHeight = Style::controlHeightSm, .variant = ButtonVariant::Ghost,
+                                .tooltip = "Settings", .minWidth = Style::controlHeightSm,
+                                .onClick = [this] { openDialog(Dialog::Settings); }}));
   sidebar->addChild(ui::button({.out = &m_helpButton, .glyph = "help", .glyphSize = Style::baseGlyphSize,
                                 .controlHeight = Style::controlHeightSm, .variant = ButtonVariant::Ghost,
                                 .tooltip = "Keyboard shortcuts (F1)", .minWidth = Style::controlHeightSm,
                                 .onClick = [this] { openDialog(Dialog::Shortcuts); }}));
   m_root->addChild(std::move(sidebar));
+  m_root->addChild(ui::box({.out = &m_divider, .fill = colorSpecFromRole(ColorRole::OnSurface, 0.08F)}));
   setPanel(m_panel);
 }
 
@@ -138,13 +149,8 @@ void Window::refreshTree() {
     hiddenUnder.clear();
     const float indent = static_cast<float>(entry.depth) * 16.0F;
     const auto path = entry.path;
-    const auto menu = [this, path] {
-      DeferredCall::callLater([this, path] {
-        float x = 0.0F;
-        float y = 0.0F;
-        Node::absolutePosition(m_tree, x, y);
-        openMenu(Menu::Tree, path, x + 40.0F, y + 40.0F);
-      });
+    const auto menu = [this, path](float x, float y) {
+      DeferredCall::callLater([this, path, x, y] { openMenu(Menu::Tree, path, x, y); });
     };
     if (entry.folder) {
       const bool collapsed = m_collapsed.contains(path);
@@ -188,10 +194,7 @@ void Window::refreshTree() {
   m_tree->content()->addChild(ui::inputArea({.acceptedButtons = InputArea::buttonMask(BTN_RIGHT), .height = 120.0F,
                                              .onPress = [this](const InputArea::PointerData& event) {
                                                if (event.pressed) {
-                                                 float x = 0.0F;
-                                                 float y = 0.0F;
-                                                 Node::absolutePosition(m_tree, x, y);
-                                                 openMenu(Menu::Tree, {}, x + 40.0F, y + 40.0F);
+                                                 openMenu(Menu::Tree, {}, m_pointerX, m_pointerY);
                                                }
                                              }}));
   m_surface.requestLayout();
@@ -360,6 +363,7 @@ void Window::openMenu(Menu menu, std::string path, float x, float y) {
   m_menuY = y;
   m_menuDismiss->setVisible(true);
   m_menuFrame->setVisible(true);
+  fadeIn(*m_menuFrame);
   m_surface.requestLayout();
 }
 
