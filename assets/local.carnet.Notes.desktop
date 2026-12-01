@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Notes
+Comment=Write and link Markdown notes, compatible with Obsidian vaults
+Exec=carnet
+Icon=local.carnet.Notes
+Terminal=false
+Categories=Office;TextEditor;
+Keywords=Notes;Markdown;Obsidian;Vault;Wiki;Knowledge;Journal;
+StartupNotify=true

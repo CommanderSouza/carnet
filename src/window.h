@@ -1,0 +1,218 @@
+#pragma once
+
+#include "core/timer_manager.h"
+#include "markdown.h"
+#include "render/animation/animation_manager.h"
+#include "render/scene/input_dispatcher.h"
+#include "ui/palette.h"
+#include "vault.h"
+#include "wayland/toplevel_surface.h"
+
+#include <cstdint>
+#include <functional>
+#include <map>
+#include <memory>
+#include <optional>
+#include <set>
+#include <string>
+#include <vector>
+
+class Box;
+class Button;
+class ContextMenuControl;
+class Flex;
+class Glyph;
+class Input;
+class InputArea;
+class Label;
+class Node;
+class RenderContext;
+class ScrollView;
+class TextInputService;
+struct KeyboardEvent;
+struct PointerEvent;
+typedef struct _XdpPortal XdpPortal;
+
+namespace carnet {
+
+// The Obsidian-style window: icon ribbon, sidebar (files, search, bookmarks) with the vault
+// switcher, note tabs in the header, and each note in an editing or reading view.
+class Window {
+public:
+  Window(WaylandConnection& connection, RenderContext& renderer, TextInputService& textInput, std::string vault);
+  ~Window();
+  Window(const Window&) = delete;
+  Window& operator=(const Window&) = delete;
+
+  bool running() const noexcept { return m_surface.isRunning(); }
+
+private:
+  static constexpr float headerHeight = 46.0F;
+  static constexpr float ribbonWidth = 46.0F;
+  static constexpr float sidebarWidth = 272.0F;
+  static constexpr float navHeight = 40.0F;
+  static constexpr float statusHeight = 28.0F;
+  static constexpr float readableWidth = 760.0F;
+
+  enum class Panel { Files, Search, Bookmarks };
+  enum class Mode { Edit, Read };
+  enum class Dialog { None, Switcher, Commands, Rename, NewFolder, Delete, Shortcuts };
+  enum class Menu { None, Note, Tree, Vault };
+
+  struct Tab {
+    std::string path; // empty: the new tab page
+    Mode mode = Mode::Edit;
+    std::vector<std::string> back;
+    std::vector<std::string> forward;
+    std::pair<float, float> scroll{};
+  };
+  struct Note {
+    std::string text;
+    std::int64_t modified = 0;
+    bool dirty = false;
+  };
+  struct Command {
+    std::string label;
+    std::string glyph;
+    std::string shortcut;
+    std::function<void()> run;
+  };
+
+  // window.cpp
+  void buildScene();
+  void buildHeader();
+  void buildMain();
+  void prepareFrame();
+  void pointer(const PointerEvent& event);
+  void key(const KeyboardEvent& event);
+  bool shortcut(const KeyboardEvent& event);
+  void openVault(const std::filesystem::path& root);
+  void chooseVault();
+  void loadSettings();
+  void saveSettings() const;
+  void pollChanges();
+  void showNotice(std::string text, bool error = false);
+  void setSidebar(bool open);
+  md::Colors colors() const;
+
+  // window_sidebar.cpp
+  void buildSidebar();
+  void setPanel(Panel panel);
+  void refreshTree();
+  void refreshSearch();
+  void refreshBookmarks();
+  void openMenu(Menu menu, std::string path, float x, float y);
+  void closeMenu();
+
+  // window_notes.cpp
+  void newTab(std::string path = {});
+  void selectTab(std::size_t index);
+  void closeTab(std::size_t index);
+  void rebuildTabs();
+  void open(const std::string& path, bool inNewTab = false);
+  void openLink(const md::Run& run);
+  void goBack(bool forward);
+  void setMode(Mode mode);
+  void showCurrent();
+  void rebuildReader();
+  void addBlock(Flex& parent, const md::Block& block);
+  void addRuns(Flex& parent, const std::vector<md::Run>& runs, float fontSize, bool bold, ColorRole color);
+  void updateStatus();
+  void edited(const std::string& text);
+  void saveNow();
+  Note& note(const std::string& path);
+  void newNote(std::string folder = {});
+  void openDaily();
+  Tab& tab() { return m_tabs[m_selected]; }
+
+  // window_dialogs.cpp
+  void buildDialogs();
+  void openDialog(Dialog dialog, std::string path = {});
+  void closeDialog();
+  void filterDialog();
+  void moveHighlight(int delta);
+  void activate(std::size_t index);
+  void confirmDialog();
+  std::vector<Command> commands();
+
+  WaylandConnection& m_connection;
+  RenderContext& m_renderer;
+  AnimationManager m_animations;
+  std::unique_ptr<Box> m_root;
+  ToplevelSurface m_surface;
+  InputDispatcher m_input;
+  std::shared_ptr<int> m_lifetime = std::make_shared<int>(0);
+  XdpPortal* m_portal = nullptr;
+
+  std::unique_ptr<Vault> m_vault;
+  std::vector<std::string> m_knownVaults; // opened in Carnet, besides Obsidian's list
+  std::uint64_t m_fingerprint = 0;
+  std::map<std::string, Note> m_notes;
+  std::vector<Tab> m_tabs;
+  std::size_t m_selected = 0;
+  std::string m_shownPath; // what the editor currently holds
+  bool m_loading = false;  // setValue in progress: not a user edit
+  std::set<std::string> m_collapsed;
+  Panel m_panel = Panel::Files;
+  bool m_sidebarOpen = true;
+  Timer m_saveTimer;
+  Timer m_pollTimer;
+  Timer m_searchTimer;
+  Timer m_noticeTimer;
+
+  // Header
+  Box* m_header = nullptr;
+  Button* m_sidebarButton = nullptr;
+  Button* m_panelButtons[3] = {};
+  Flex* m_tabStrip = nullptr;
+  Button* m_newTabButton = nullptr;
+  // Ribbon
+  Flex* m_ribbon = nullptr;
+  // Sidebar
+  Box* m_sidebar = nullptr;
+  Flex* m_fileTools = nullptr;
+  ScrollView* m_tree = nullptr;
+  Input* m_searchInput = nullptr;
+  ScrollView* m_searchResults = nullptr;
+  ScrollView* m_bookmarkList = nullptr;
+  Button* m_vaultButton = nullptr;
+  Button* m_helpButton = nullptr;
+  // Main
+  Flex* m_nav = nullptr;
+  Button* m_backButton = nullptr;
+  Button* m_forwardButton = nullptr;
+  Label* m_breadcrumb = nullptr;
+  Button* m_modeButton = nullptr;
+  Button* m_moreButton = nullptr;
+  Box* m_editorLayer = nullptr;
+  Input* m_editor = nullptr;
+  ScrollView* m_reader = nullptr;
+  Flex* m_welcome = nullptr;
+  Label* m_status = nullptr;
+  Flex* m_notice = nullptr;
+  Label* m_noticeText = nullptr;
+  // Menus
+  InputArea* m_menuDismiss = nullptr;
+  Box* m_menuFrame = nullptr;
+  ContextMenuControl* m_menu = nullptr;
+  Menu m_menuKind = Menu::None;
+  std::string m_menuPath;
+  float m_menuX = 0.0F;
+  float m_menuY = 0.0F;
+  // Dialogs
+  Box* m_shade = nullptr;
+  Flex* m_dialog = nullptr;
+  Label* m_dialogTitle = nullptr;
+  Label* m_dialogText = nullptr;
+  Input* m_dialogInput = nullptr;
+  Flex* m_dialogList = nullptr;
+  Flex* m_dialogActions = nullptr;
+  Button* m_dialogConfirm = nullptr;
+  Dialog m_dialogKind = Dialog::None;
+  std::string m_dialogPath;
+  std::vector<std::function<void()>> m_choices; // actions of the listed rows
+  std::vector<Button*> m_choiceButtons;
+  std::size_t m_highlight = 0;
+};
+
+} // namespace carnet

@@ -1,0 +1,678 @@
+#include "window.h"
+
+#include "carnet_config.h"
+#include "core/deferred_call.h"
+#include "core/input/key_modifiers.h"
+#include "manual_layout.h"
+#include "render/render_context.h"
+#include "ui/builders.h"
+#include "ui/controls/context_menu.h"
+#include "ui/controls/input.h"
+#include "wayland/wayland_connection.h"
+
+#include <glib.h>
+#include <json-glib/json-glib.h>
+#include <libportal/portal.h>
+
+#include <algorithm>
+#include <format>
+#include <linux/input-event-codes.h>
+#include <stdexcept>
+#include <xkbcommon/xkbcommon.h>
+
+namespace fs = std::filesystem;
+
+namespace carnet {
+namespace {
+
+void place(Renderer& renderer, Node& node, float x, float y, float width, float height) {
+  node.arrange(renderer, {x, y, width, height});
+}
+
+std::string paletteHex(ColorRole role) {
+  const auto color = resolveColorSpec(colorSpecFromRole(role));
+  const auto byte = [](float channel) { return static_cast<int>(std::clamp(channel, 0.0F, 1.0F) * 255 + 0.5F); };
+  return std::format("#{:02x}{:02x}{:02x}", byte(color.r), byte(color.g), byte(color.b));
+}
+
+fs::path settingsFile() {
+  return fs::path(g_get_user_state_dir()) / "carnet/settings.json";
+}
+
+std::unique_ptr<Button> iconButton(Button** out, const char* glyph, const char* tooltip, std::function<void()> click) {
+  return ui::button({.out = out, .glyph = glyph, .glyphSize = Style::baseGlyphSize,
+                     .controlHeight = Style::controlHeightSm, .variant = ButtonVariant::Ghost, .tooltip = tooltip,
+                     .minWidth = Style::controlHeightSm, .onClick = std::move(click)});
+}
+
+} // namespace
+
+Window::Window(WaylandConnection& connection, RenderContext& renderer, TextInputService& textInput,
+               std::string vault)
+    : m_connection(connection), m_renderer(renderer), m_surface(connection) {
+  buildScene();
+  m_surface.setDebugName("carnet");
+  m_surface.setRenderContext(&renderer);
+  m_surface.setAnimationManager(&m_animations);
+  m_surface.setSceneRoot(m_root.get());
+  m_surface.setPrepareFrameCallback([this](bool, bool) { prepareFrame(); });
+  m_surface.setConfigureCallback([this](std::uint32_t, std::uint32_t) { m_surface.requestLayout(); });
+  if (!m_surface.initialize(nullptr, {.width = 1180, .height = 760, .minWidth = 640, .minHeight = 420,
+                                      .title = "Notes", .appId = CARNET_APP_ID})) {
+    throw std::runtime_error("could not create the Wayland window");
+  }
+  m_input.setSceneRoot(m_root.get());
+  m_input.setTextInputContext(m_surface.wlSurface(), &textInput);
+  m_input.setCursorShapeCallback([this](std::uint32_t serial, std::uint32_t shape) {
+    m_connection.setCursorShape(serial, shape);
+  });
+  connection.setPointerEventCallback([this](const PointerEvent& event) { pointer(event); });
+  connection.setKeyboardEventCallback([this](const KeyboardEvent& event) { key(event); });
+  connection.setKeyboardFocusCallback([this](wl_surface*, bool entered) {
+    if (!entered) {
+      saveNow();
+    }
+  });
+
+  loadSettings();
+  if (!vault.empty()) {
+    openVault(fs::absolute(vault));
+  } else if (!m_knownVaults.empty() && fs::is_directory(m_knownVaults.front())) {
+    openVault(m_knownVaults.front());
+  } else if (const auto obsidian = obsidianVaults(); !obsidian.empty()) {
+    openVault(obsidian.front());
+  } else {
+    // No vault yet: start one in ~/Notes, the folder Obsidian suggests too.
+    const auto home = fs::path(g_get_home_dir()) / "Notes";
+    fs::create_directories(home);
+    openVault(home);
+  }
+  // Other apps (Obsidian, sync clients) may change files; look every two seconds.
+  m_pollTimer.startRepeating(std::chrono::seconds(2), [this] { pollChanges(); });
+}
+
+Window::~Window() {
+  saveNow();
+  saveSettings();
+  m_lifetime.reset();
+  g_clear_object(&m_portal);
+  m_connection.setPointerEventCallback({});
+  m_connection.setKeyboardEventCallback({});
+  m_connection.setKeyboardFocusCallback({});
+  m_input.setSceneRoot(nullptr);
+  m_input.setTextInputContext(nullptr, nullptr);
+  m_surface.setSceneRoot(nullptr);
+}
+
+md::Colors Window::colors() const {
+  return {paletteHex(ColorRole::OnSurface),        paletteHex(ColorRole::OnSurfaceVariant),
+          paletteHex(ColorRole::Primary),          paletteHex(ColorRole::Tertiary),
+          paletteHex(ColorRole::Secondary),        paletteHex(ColorRole::TertiaryContainer)};
+}
+
+void Window::buildScene() {
+  m_root = std::make_unique<ManualBox>();
+  m_root->setFill(colorSpecFromRole(ColorRole::Surface));
+  m_root->setAnimationManager(&m_animations);
+  buildMain();
+  buildSidebar();
+  buildHeader();
+  m_root->addChild(ui::row({.out = &m_notice, .align = FlexAlign::Center, .padding = Style::spaceMd,
+                            .fill = colorSpecFromRole(ColorRole::SurfaceContainerHigh),
+                            .styleRadius = Style::radiusLg, .visible = false},
+                           ui::label({.out = &m_noticeText, .fontSize = Style::fontSizeBody, .maxLines = 3})));
+  m_notice->setZIndex(5);
+
+  auto dismiss = ui::inputArea({.out = &m_menuDismiss, .acceptedButtons = InputArea::buttonMask(BTN_LEFT)
+                                                                          | InputArea::buttonMask(BTN_RIGHT),
+                                .visible = false, .onPress = [this](const InputArea::PointerData& event) {
+                                  if (event.pressed) {
+                                    closeMenu();
+                                  }
+                                }});
+  dismiss->setZIndex(10);
+  m_root->addChild(std::move(dismiss));
+  auto frame = ui::box({.out = &m_menuFrame, .fill = colorSpecFromRole(ColorRole::SurfaceContainerHigh),
+                        .styleRadius = Style::radiusLg, .visible = false});
+  frame->setZIndex(11);
+  auto menu = std::make_unique<ContextMenuControl>();
+  m_menu = menu.get();
+  menu->setCompact(true);
+  menu->setMenuWidth(250.0F);
+  frame->addChild(std::move(menu));
+  m_root->addChild(std::move(frame));
+  buildDialogs();
+}
+
+void Window::buildHeader() {
+  auto header = ui::box({.out = &m_header, .fill = colorSpecFromRole(ColorRole::SurfaceContainer)});
+  header->addChild(iconButton(&m_sidebarButton, "layout-sidebar", "Toggle sidebar",
+                              [this] { setSidebar(!m_sidebarOpen); }));
+  const char* glyphs[] = {"folder", "search", "bookmark"};
+  const char* tips[] = {"Files", "Search (Ctrl+Shift+F)", "Bookmarks"};
+  for (int i = 0; i < 3; ++i) {
+    header->addChild(iconButton(&m_panelButtons[i], glyphs[i], tips[i], [this, i] {
+      setSidebar(true);
+      setPanel(static_cast<Panel>(i));
+    }));
+  }
+  header->addChild(ui::row({.out = &m_tabStrip, .align = FlexAlign::End, .gap = 2.0F}));
+  header->addChild(iconButton(&m_newTabButton, "plus", "New tab (Ctrl+T)", [this] {
+    DeferredCall::callLater([this] { newTab(); });
+  }));
+  m_root->addChild(std::move(header));
+
+  // The ribbon: one click to the things used most, like Obsidian's left bar.
+  auto ribbon = ui::column({.out = &m_ribbon, .align = FlexAlign::Center, .gap = Style::spaceXs,
+                            .paddingV = Style::spaceSm, .fill = colorSpecFromRole(ColorRole::SurfaceContainer)});
+  ribbon->addChild(iconButton(nullptr, "files", "Quick switcher (Ctrl+O)",
+                              [this] { openDialog(Dialog::Switcher); }));
+  ribbon->addChild(iconButton(nullptr, "file-plus", "New note (Ctrl+N)", [this] { newNote(); }));
+  ribbon->addChild(iconButton(nullptr, "calendar", "Today's daily note", [this] { openDaily(); }));
+  ribbon->addChild(iconButton(nullptr, "command", "Command palette (Ctrl+P)",
+                              [this] { openDialog(Dialog::Commands); }));
+  m_root->addChild(std::move(ribbon));
+}
+
+void Window::buildMain() {
+  // The editor: plain Markdown with colours; the text stays exactly what is on disk.
+  auto layer = std::make_unique<ManualBox>();
+  m_editorLayer = layer.get();
+  m_editorLayer->setClipChildren(true);
+  auto editor = std::make_unique<Input>();
+  m_editor = editor.get();
+  editor->setMultiline(true);
+  editor->setWrap(true);
+  editor->setFrameVisible(false);
+  editor->setHorizontalPadding(Style::spaceSm);
+  editor->setFontSize(Style::fontSizeBody + 1.0F);
+  editor->setLineEnding("\n");
+  editor->setHighlight([this](std::string_view text) { return md::highlight(text, colors()); });
+  editor->setOnChange([this](const std::string& text) { edited(text); });
+  m_editorLayer->addChild(std::move(editor));
+  m_root->addChild(std::move(layer));
+
+  auto reader = std::make_unique<ScrollView>();
+  m_reader = reader.get();
+  reader->setFill(clearColorSpec());
+  reader->setRadius(0);
+  reader->setViewportPaddingV(Style::spaceLg);
+  reader->content()->setAlign(FlexAlign::Stretch);
+  reader->content()->setGap(Style::spaceSm);
+  m_root->addChild(std::move(reader));
+
+  auto action = [](const char* text, const char* glyph, const char* keys, std::function<void()> click) {
+    return ui::row({.align = FlexAlign::Center, .gap = Style::spaceSm},
+                   ui::button({.text = text, .glyph = glyph, .glyphSize = Style::baseGlyphSize,
+                               .controlHeight = Style::controlHeightSm, .variant = ButtonVariant::Outline,
+                               .minWidth = 200.0F, .onClick = std::move(click)}),
+                   ui::label({.text = keys, .fontSize = Style::fontSizeCaption,
+                              .color = colorSpecFromRole(ColorRole::OnSurfaceVariant), .width = 64.0F}));
+  };
+  m_root->addChild(ui::column(
+      {.out = &m_welcome, .align = FlexAlign::Start, .gap = Style::spaceSm, .visible = false},
+      action("New note", "file-plus", "Ctrl+N", [this] { newNote(); }),
+      action("Go to file", "search", "Ctrl+O", [this] { openDialog(Dialog::Switcher); }),
+      action("Today's daily note", "calendar", "", [this] { openDaily(); }),
+      action("Close tab", "x", "Ctrl+W", [this] { DeferredCall::callLater([this] { closeTab(m_selected); }); })));
+
+  auto nav = ui::row({.out = &m_nav, .align = FlexAlign::Center, .gap = Style::spaceXs,
+                      .paddingH = Style::spaceSm});
+  nav->addChild(iconButton(&m_backButton, "arrow-left", "Back (Alt+←)", [this] { goBack(false); }));
+  nav->addChild(iconButton(&m_forwardButton, "arrow-right", "Forward (Alt+→)", [this] { goBack(true); }));
+  nav->addChild(ui::label({.out = &m_breadcrumb, .fontSize = Style::fontSizeCaption,
+                           .color = colorSpecFromRole(ColorRole::OnSurfaceVariant), .maxLines = 1,
+                           .textAlign = TextAlign::Center, .ellipsize = TextEllipsize::End, .flexGrow = 1.0F}));
+  nav->addChild(iconButton(&m_modeButton, "book", "Reading view (Ctrl+E)", [this] {
+    setMode(tab().mode == Mode::Edit ? Mode::Read : Mode::Edit);
+  }));
+  nav->addChild(iconButton(&m_moreButton, "dots-vertical", "More options", [this] {
+    float x = 0.0F;
+    float y = 0.0F;
+    Node::absolutePosition(m_moreButton, x, y);
+    openMenu(Menu::Note, tab().path, x + Style::controlHeightSm, y + Style::controlHeightSm + 2.0F);
+  }));
+  m_root->addChild(std::move(nav));
+  m_root->addChild(ui::label({.out = &m_status, .fontSize = Style::fontSizeCaption, .fontFeatures = "tnum=1",
+                              .color = colorSpecFromRole(ColorRole::OnSurfaceVariant), .maxLines = 1}));
+}
+
+void Window::prepareFrame() {
+  auto& renderer = m_surface.renderTarget().renderer();
+  const auto width = static_cast<float>(m_surface.width());
+  const auto height = static_cast<float>(m_surface.height());
+  m_root->arrange(renderer, {0, 0, width, height});
+  const float button = Style::controlHeightSm;
+  const float pad = Style::spaceSm;
+  const float side = m_sidebarOpen ? std::min(sidebarWidth, width * 0.4F) : 0.0F;
+  const float left = ribbonWidth + side;
+
+  // Header: sidebar toggle and panel buttons above the sidebar, tabs above the notes.
+  place(renderer, *m_header, 0, 0, width, headerHeight);
+  const float buttonY = (headerHeight - button) / 2;
+  place(renderer, *m_sidebarButton, (ribbonWidth - button) / 2, buttonY, button, button);
+  for (int i = 0; i < 3; ++i) {
+    m_panelButtons[i]->setVisible(m_sidebarOpen);
+    m_panelButtons[i]->setSelected(m_sidebarOpen && static_cast<int>(m_panel) == i);
+    place(renderer, *m_panelButtons[i], ribbonWidth + pad + i * (button + 2.0F), buttonY, button, button);
+  }
+  const float tabsLeft = left + pad;
+  const float tabsRight = width - pad - button - pad;
+  const auto tabsSize = m_tabStrip->measure(renderer, {.maxWidth = std::max(1.0F, tabsRight - tabsLeft)});
+  const float tabsWidth = std::min(tabsSize.width, std::max(1.0F, tabsRight - tabsLeft));
+  place(renderer, *m_tabStrip, tabsLeft, headerHeight - tabsSize.height, tabsWidth, tabsSize.height);
+  place(renderer, *m_newTabButton, tabsLeft + tabsWidth + 2.0F, buttonY, button, button);
+
+  place(renderer, *m_ribbon, 0, headerHeight, ribbonWidth, height - headerHeight);
+  m_sidebar->setVisible(m_sidebarOpen);
+  if (m_sidebarOpen) {
+    place(renderer, *m_sidebar, ribbonWidth, headerHeight, side, height - headerHeight);
+    // window_sidebar.cpp lays out the inside through the same rectangle.
+    const float h = height - headerHeight;
+    const float tools = 40.0F;
+    const float footer = 46.0F;
+    place(renderer, *m_fileTools, 0, 0, side, tools);
+    for (ScrollView* list : {m_tree, m_bookmarkList}) {
+      place(renderer, *list, 0, tools, side, std::max(1.0F, h - tools - footer));
+      list->setFrameSize(side, std::max(1.0F, h - tools - footer));
+    }
+    place(renderer, *m_searchInput, pad, (tools - button) / 2 + 2.0F, side - 2 * pad, button);
+    place(renderer, *m_searchResults, 0, tools, side, std::max(1.0F, h - tools - footer));
+    m_searchResults->setFrameSize(side, std::max(1.0F, h - tools - footer));
+    place(renderer, *m_vaultButton, pad, h - footer + (footer - button) / 2, side - 3 * pad - button, button);
+    place(renderer, *m_helpButton, side - pad - button, h - footer + (footer - button) / 2, button, button);
+  }
+
+  // The note: navigation row, then the editor or reader at a readable width, then counts.
+  const float mainWidth = std::max(1.0F, width - left);
+  place(renderer, *m_nav, left, headerHeight, mainWidth, navHeight);
+  const float bodyTop = headerHeight + navHeight;
+  const float bodyHeight = std::max(1.0F, height - bodyTop - statusHeight);
+  const float column = std::min(readableWidth, mainWidth - 2 * Style::spaceLg);
+  const float columnLeft = left + (mainWidth - column) / 2;
+  place(renderer, *m_editorLayer, left, bodyTop, mainWidth, bodyHeight);
+  place(renderer, *m_editor, columnLeft - left, 0, std::max(1.0F, column), bodyHeight);
+  m_reader->setViewportPaddingH(std::max(Style::spaceLg, (mainWidth - column) / 2));
+  place(renderer, *m_reader, left, bodyTop, mainWidth, bodyHeight);
+  m_reader->setFrameSize(mainWidth, bodyHeight);
+  if (m_welcome->visible()) {
+    const auto size = m_welcome->measure(renderer, {});
+    place(renderer, *m_welcome, left + (mainWidth - size.width) / 2, bodyTop + (bodyHeight - size.height) / 2,
+          size.width, size.height);
+  }
+  m_status->measure(renderer);
+  place(renderer, *m_status, width - m_status->width() - Style::spaceLg,
+        height - statusHeight + (statusHeight - m_status->height()) / 2, m_status->width(), m_status->height());
+
+  if (m_notice->visible()) {
+    const auto size = m_notice->measure(renderer, {.maxWidth = std::min(520.0F, mainWidth - 2 * Style::spaceLg)});
+    place(renderer, *m_notice, left + (mainWidth - size.width) / 2, height - size.height - statusHeight - pad,
+          size.width, size.height);
+  }
+  if (m_menuFrame->visible()) {
+    const float menuWidth = 250.0F;
+    const float menuHeight = m_menu->preferredHeight();
+    place(renderer, *m_menuDismiss, 0, 0, width, height);
+    const float x = std::clamp(m_menuX - (m_menuKind == Menu::Note ? menuWidth : 0.0F), pad, width - menuWidth - pad);
+    const float y = m_menuKind == Menu::Vault ? m_menuY - menuHeight - 4.0F : m_menuY;
+    place(renderer, *m_menuFrame, x, std::clamp(y, pad, std::max(pad, height - menuHeight - pad)), menuWidth,
+          menuHeight);
+    place(renderer, *m_menu, 0, 0, menuWidth, menuHeight);
+  }
+  if (m_shade->visible()) {
+    place(renderer, *m_shade, 0, 0, width, height);
+    place(renderer, *m_shade->children().front(), 0, 0, width, height);
+    const float dialog = std::min(width - 2 * Style::spaceMd, 560.0F);
+    m_dialogText->setMaxWidth(dialog - 2 * Style::spaceLg);
+    const auto size = m_dialog->measure(renderer, {.minWidth = dialog, .maxWidth = dialog});
+    // Pickers sit near the top like Obsidian's; questions sit in the middle.
+    const bool picker = m_dialogKind == Dialog::Switcher || m_dialogKind == Dialog::Commands;
+    place(renderer, *m_dialog, (width - dialog) / 2, picker ? height * 0.12F : (height - size.height) / 2, dialog,
+          size.height);
+  }
+}
+
+void Window::pointer(const PointerEvent& event) {
+  if (event.surface && event.surface != m_surface.wlSurface()) {
+    return;
+  }
+  const auto x = static_cast<float>(event.sx);
+  const auto y = static_cast<float>(event.sy);
+  switch (event.type) {
+  case PointerEvent::Type::Enter: m_input.pointerEnter(x, y, event.serial); break;
+  case PointerEvent::Type::Leave: m_input.pointerLeave(); break;
+  case PointerEvent::Type::Motion: m_input.pointerMotion(x, y, event.serial); break;
+  case PointerEvent::Type::Button:
+    if (!m_input.pointerButton(x, y, event.button, event.pressed, event.serial, event.time, event.touch)
+        && event.button == BTN_LEFT && event.pressed && y < headerHeight && !m_shade->visible()) {
+      m_surface.beginMove(event.serial);
+    }
+    break;
+  case PointerEvent::Type::Axis:
+    m_input.pointerAxis(x, y, event.axis, event.axisSource, event.axisValue, event.axisDiscrete, event.axisValue120,
+                        event.axisLines, event.axisGestureSerial);
+    break;
+  }
+}
+
+bool Window::shortcut(const KeyboardEvent& event) {
+  const bool ctrl = (event.modifiers & KeyMod::Ctrl) != 0;
+  const bool shift = (event.modifiers & KeyMod::Shift) != 0;
+  const bool alt = (event.modifiers & KeyMod::Alt) != 0;
+  const auto sym = xkb_keysym_to_lower(event.sym);
+  if (event.repeat) {
+    return false;
+  }
+  if (ctrl && !alt) {
+    switch (sym) {
+    case XKB_KEY_n: newNote(); return true;
+    case XKB_KEY_o: openDialog(Dialog::Switcher); return true;
+    case XKB_KEY_p: openDialog(Dialog::Commands); return true;
+    case XKB_KEY_e: setMode(tab().mode == Mode::Edit ? Mode::Read : Mode::Edit); return true;
+    case XKB_KEY_t: newTab(); return true;
+    case XKB_KEY_w: closeTab(m_selected); return true;
+    case XKB_KEY_q: m_surface.close(); return true;
+    case XKB_KEY_s: saveNow(); return true;
+    case XKB_KEY_f:
+      if (shift) {
+        setSidebar(true);
+        setPanel(Panel::Search);
+        return true;
+      }
+      return false;
+    case XKB_KEY_Tab:
+    case XKB_KEY_ISO_Left_Tab:
+      if (m_tabs.size() > 1) {
+        const bool back = shift || sym == XKB_KEY_ISO_Left_Tab;
+        selectTab((m_selected + (back ? m_tabs.size() - 1 : 1)) % m_tabs.size());
+      }
+      return true;
+    default: return false;
+    }
+  }
+  if (alt && (event.sym == XKB_KEY_Left || event.sym == XKB_KEY_Right)) {
+    goBack(event.sym == XKB_KEY_Right);
+    return true;
+  }
+  switch (event.sym) {
+  case XKB_KEY_F1: openDialog(Dialog::Shortcuts); return true;
+  case XKB_KEY_F10: openDialog(Dialog::Commands); return true;
+  case XKB_KEY_F11: m_surface.toggleFullscreen(); return true;
+  default: return false;
+  }
+}
+
+void Window::key(const KeyboardEvent& event) {
+  if (!event.pressed) {
+    m_input.keyEvent(event.sym, event.utf32, event.modifiers, false, event.preedit);
+    return;
+  }
+  if (m_menuFrame->visible()) {
+    if (event.sym == XKB_KEY_Escape) {
+      closeMenu();
+    } else if (event.sym == XKB_KEY_Up || event.sym == XKB_KEY_Down) {
+      m_menu->moveHighlight(event.sym == XKB_KEY_Up ? -1 : 1);
+    } else if ((event.sym == XKB_KEY_Return || event.sym == XKB_KEY_space) && !event.repeat) {
+      m_menu->activateHighlighted();
+    }
+    return;
+  }
+  if (m_shade->visible()) {
+    if (event.sym == XKB_KEY_Escape) {
+      closeDialog();
+    } else if (event.sym == XKB_KEY_Up || event.sym == XKB_KEY_Down) {
+      moveHighlight(event.sym == XKB_KEY_Up ? -1 : 1);
+    } else if (event.sym == XKB_KEY_Return || event.sym == XKB_KEY_KP_Enter) {
+      confirmDialog();
+    } else {
+      m_input.keyEvent(event.sym, event.utf32, event.modifiers, true, event.preedit);
+    }
+    return;
+  }
+  if (shortcut(event)) {
+    return;
+  }
+  if (event.sym == XKB_KEY_Escape && m_surface.fullscreen()) {
+    m_surface.toggleFullscreen();
+    return;
+  }
+  m_input.keyEvent(event.sym, event.utf32, event.modifiers, true, event.preedit);
+}
+
+void Window::setSidebar(bool open) {
+  m_sidebarOpen = open;
+  saveSettings();
+  m_surface.requestLayout();
+}
+
+void Window::openVault(const fs::path& root) {
+  saveNow();
+  m_vault = std::make_unique<Vault>(root);
+  m_vault->scan();
+  m_fingerprint = m_vault->fingerprint();
+  m_notes.clear();
+  const auto key = root.string();
+  std::erase(m_knownVaults, key);
+  m_knownVaults.insert(m_knownVaults.begin(), key);
+  m_vaultButton->setText(m_vault->name());
+  // Restore this vault's tabs from the last session.
+  m_tabs.clear();
+  m_selected = 0;
+  m_shownPath.clear();
+  if (JsonParser* parser = json_parser_new(); json_parser_load_from_file(parser, settingsFile().c_str(), nullptr)) {
+    JsonNode* node = json_parser_get_root(parser);
+    JsonObject* object = node && JSON_NODE_HOLDS_OBJECT(node) ? json_node_get_object(node) : nullptr;
+    JsonObject* sessions = object && json_object_has_member(object, "sessions")
+                               ? json_object_get_object_member(object, "sessions") : nullptr;
+    if (sessions && json_object_has_member(sessions, key.c_str())) {
+      JsonObject* session = json_object_get_object_member(sessions, key.c_str());
+      JsonArray* tabs = json_object_has_member(session, "tabs") ? json_object_get_array_member(session, "tabs")
+                                                                : nullptr;
+      for (guint i = 0; tabs && i < json_array_get_length(tabs); ++i) {
+        JsonObject* saved = json_array_get_object_element(tabs, i);
+        Tab restored;
+        restored.path = json_object_get_string_member_with_default(saved, "path", "");
+        restored.mode = json_object_get_boolean_member_with_default(saved, "reading", false) ? Mode::Read : Mode::Edit;
+        if (restored.path.empty() || m_vault->exists(restored.path)) {
+          m_tabs.push_back(std::move(restored));
+        }
+      }
+      m_selected = static_cast<std::size_t>(json_object_get_int_member_with_default(session, "selected", 0));
+    }
+    g_object_unref(parser);
+  } else {
+    g_object_unref(parser);
+  }
+  if (m_tabs.empty()) {
+    m_tabs.push_back({});
+  }
+  m_selected = std::min(m_selected, m_tabs.size() - 1);
+  refreshTree();
+  refreshBookmarks();
+  refreshSearch();
+  rebuildTabs();
+  showCurrent();
+  saveSettings();
+}
+
+void Window::chooseVault() {
+  if (!m_portal) {
+    GError* error = nullptr;
+    m_portal = xdp_portal_initable_new(&error);
+    if (!m_portal) {
+      showNotice(error ? error->message : "The desktop folder chooser is unavailable.", true);
+      g_clear_error(&error);
+      return;
+    }
+  }
+  struct Selection {
+    Window* window;
+    std::weak_ptr<int> lifetime;
+  };
+  xdp_portal_open_file(
+      m_portal, nullptr, "Open Folder as Vault", nullptr, nullptr, nullptr, XDP_OPEN_FILE_FLAG_DIRECTORY, nullptr,
+      +[](GObject* portal, GAsyncResult* result, gpointer data) {
+        const std::unique_ptr<Selection> selection(static_cast<Selection*>(data));
+        GError* error = nullptr;
+        GVariant* response = xdp_portal_open_file_finish(XDP_PORTAL(portal), result, &error);
+        if (selection->lifetime.expired() || !response) {
+          g_clear_error(&error);
+          return;
+        }
+        GVariant* uris = g_variant_lookup_value(response, "uris", G_VARIANT_TYPE_STRING_ARRAY);
+        if (uris && g_variant_n_children(uris) > 0) {
+          const char* uri = nullptr;
+          g_variant_get_child(uris, 0, "&s", &uri);
+          if (char* path = g_filename_from_uri(uri, nullptr, nullptr)) {
+            selection->window->openVault(path);
+            g_free(path);
+          }
+        }
+        if (uris) {
+          g_variant_unref(uris);
+        }
+        g_variant_unref(response);
+      },
+      new Selection{this, m_lifetime});
+}
+
+void Window::loadSettings() {
+  JsonParser* parser = json_parser_new();
+  if (json_parser_load_from_file(parser, settingsFile().c_str(), nullptr)) {
+    JsonNode* node = json_parser_get_root(parser);
+    if (node && JSON_NODE_HOLDS_OBJECT(node)) {
+      JsonObject* object = json_node_get_object(node);
+      m_sidebarOpen = json_object_get_boolean_member_with_default(object, "sidebar", true);
+      m_panel = static_cast<Panel>(std::clamp<gint64>(json_object_get_int_member_with_default(object, "panel", 0), 0, 2));
+      if (json_object_has_member(object, "vaults")) {
+        JsonArray* vaults = json_object_get_array_member(object, "vaults");
+        for (guint i = 0; i < json_array_get_length(vaults); ++i) {
+          m_knownVaults.emplace_back(json_array_get_string_element(vaults, i));
+        }
+      }
+      if (json_object_has_member(object, "collapsed")) {
+        JsonArray* collapsed = json_object_get_array_member(object, "collapsed");
+        for (guint i = 0; i < json_array_get_length(collapsed); ++i) {
+          m_collapsed.insert(json_array_get_string_element(collapsed, i));
+        }
+      }
+    }
+  }
+  g_object_unref(parser);
+}
+
+void Window::saveSettings() const {
+  if (!m_vault) {
+    return;
+  }
+  // Keep the sessions of other vaults; replace this one's.
+  JsonObject* sessions = json_object_new();
+  JsonParser* parser = json_parser_new();
+  if (json_parser_load_from_file(parser, settingsFile().c_str(), nullptr)) {
+    JsonNode* node = json_parser_get_root(parser);
+    JsonObject* object = node && JSON_NODE_HOLDS_OBJECT(node) ? json_node_get_object(node) : nullptr;
+    if (object && json_object_has_member(object, "sessions")) {
+      JsonObject* old = json_object_get_object_member(object, "sessions");
+      GList* members = json_object_get_members(old);
+      for (GList* it = members; it; it = it->next) {
+        const char* name = static_cast<const char*>(it->data);
+        json_object_set_member(sessions, name, json_node_copy(json_object_get_member(old, name)));
+      }
+      g_list_free(members);
+    }
+  }
+  g_object_unref(parser);
+  JsonObject* session = json_object_new();
+  JsonArray* tabs = json_array_new();
+  for (const auto& saved : m_tabs) {
+    JsonObject* item = json_object_new();
+    json_object_set_string_member(item, "path", saved.path.c_str());
+    json_object_set_boolean_member(item, "reading", saved.mode == Mode::Read);
+    json_array_add_object_element(tabs, item);
+  }
+  json_object_set_array_member(session, "tabs", tabs);
+  json_object_set_int_member(session, "selected", static_cast<gint64>(m_selected));
+  json_object_set_object_member(sessions, m_vault->root().c_str(), session);
+
+  JsonObject* object = json_object_new();
+  json_object_set_boolean_member(object, "sidebar", m_sidebarOpen);
+  json_object_set_int_member(object, "panel", static_cast<gint64>(m_panel));
+  JsonArray* vaults = json_array_new();
+  for (const auto& vault : m_knownVaults) {
+    json_array_add_string_element(vaults, vault.c_str());
+  }
+  json_object_set_array_member(object, "vaults", vaults);
+  JsonArray* collapsed = json_array_new();
+  for (const auto& folder : m_collapsed) {
+    json_array_add_string_element(collapsed, folder.c_str());
+  }
+  json_object_set_array_member(object, "collapsed", collapsed);
+  json_object_set_object_member(object, "sessions", sessions);
+  JsonNode* root = json_node_new(JSON_NODE_OBJECT);
+  json_node_take_object(root, object);
+  JsonGenerator* generator = json_generator_new();
+  json_generator_set_pretty(generator, TRUE);
+  json_generator_set_root(generator, root);
+  gsize length = 0;
+  gchar* text = json_generator_to_data(generator, &length);
+  g_mkdir_with_parents(settingsFile().parent_path().c_str(), 0700);
+  g_file_set_contents_full(settingsFile().c_str(), text, static_cast<gssize>(length), G_FILE_SET_CONTENTS_CONSISTENT,
+                           0600, nullptr);
+  g_free(text);
+  g_object_unref(generator);
+  json_node_unref(root);
+}
+
+void Window::pollChanges() {
+  if (!m_vault) {
+    return;
+  }
+  const auto fingerprint = m_vault->fingerprint();
+  if (fingerprint == m_fingerprint) {
+    return;
+  }
+  m_fingerprint = fingerprint;
+  m_vault->scan();
+  refreshTree();
+  refreshBookmarks();
+  // Reload notes changed elsewhere; an unsaved edit here wins and is saved over it.
+  for (auto it = m_notes.begin(); it != m_notes.end();) {
+    auto& [path, state] = *it;
+    if (!m_vault->exists(path)) {
+      it = m_notes.erase(it);
+      continue;
+    }
+    const auto modified = m_vault->modified(path);
+    if (modified != state.modified && !state.dirty) {
+      try {
+        state.text = m_vault->read(path);
+        state.modified = modified;
+      } catch (const std::exception&) {
+      }
+      if (path == m_shownPath) {
+        m_shownPath.clear(); // force showCurrent to load it again
+      }
+    }
+    ++it;
+  }
+  for (auto& open : m_tabs) {
+    if (!open.path.empty() && !m_vault->exists(open.path)) {
+      open.path.clear(); // deleted elsewhere
+    }
+  }
+  rebuildTabs();
+  showCurrent();
+}
+
+void Window::showNotice(std::string text, bool error) {
+  m_noticeText->setText(text);
+  m_noticeText->setColor(colorSpecFromRole(error ? ColorRole::Error : ColorRole::OnSurface));
+  m_notice->setVisible(true);
+  m_noticeTimer.start(std::chrono::seconds(error ? 6 : 3), [this] {
+    m_notice->setVisible(false);
+    m_surface.requestLayout();
+  });
+  m_surface.requestLayout();
+}
+
+} // namespace carnet
