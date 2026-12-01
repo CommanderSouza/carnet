@@ -1,0 +1,290 @@
+#include "window.h"
+
+#include "core/deferred_call.h"
+#include "manual_layout.h"
+#include "ui/builders.h"
+#include "ui/controls/input.h"
+
+#include <glib.h>
+
+#include <algorithm>
+#include <cmath>
+#include <linux/input-event-codes.h>
+
+namespace carnet {
+namespace {
+
+constexpr float cardMinWidth = 230.0F;
+constexpr float cardGap = 12.0F;
+constexpr std::size_t excerptLines = 10;
+
+std::string folded(std::string_view text) {
+  gchar* value = g_utf8_casefold(text.data(), static_cast<gssize>(text.size()));
+  std::string out = value ? value : "";
+  g_free(value);
+  return out;
+}
+
+std::string_view trimmed(std::string_view text) {
+  const auto first = text.find_first_not_of(" \t\r");
+  if (first == std::string_view::npos) {
+    return {};
+  }
+  return text.substr(first, text.find_last_not_of(" \t\r") - first + 1);
+}
+
+// One excerpt line for a card: Pango markup and whether it reads as a heading.
+struct Excerpt {
+  std::string markup;
+  bool heading = false;
+  bool done = false;
+};
+
+std::vector<Excerpt> excerpt(std::string_view text, const md::Colors& colors, bool& more) {
+  std::vector<Excerpt> out;
+  const auto body = text.substr(md::frontmatterEnd(text));
+  bool code = false;
+  more = false;
+  for (std::size_t start = 0; start < body.size();) {
+    const auto end = std::min(body.find('\n', start), body.size());
+    const auto line = trimmed(body.substr(start, end - start));
+    start = end + 1;
+    if (line.starts_with("```")) {
+      code = !code;
+      continue;
+    }
+    if (line.empty() || line == "---") {
+      continue;
+    }
+    if (out.size() == excerptLines) {
+      more = true;
+      break;
+    }
+    Excerpt item;
+    auto content = line;
+    std::string prefix;
+    if (code) {
+      out.push_back({"<span font_family=\"monospace\">" + md::escape(line) + "</span>"});
+      continue;
+    }
+    if (content.starts_with('#')) {
+      content = trimmed(content.substr(content.find_first_not_of('#')));
+      item.heading = true;
+    } else if (content.size() >= 5 && (content[0] == '-' || content[0] == '*') && content[1] == ' ' && content[2] == '['
+               && content[4] == ']') {
+      item.done = content[3] != ' ';
+      prefix = item.done ? "☑ " : "☐ ";
+      content = trimmed(content.substr(5));
+    } else if (content.size() > 1 && (content[0] == '-' || content[0] == '*' || content[0] == '+') && content[1] == ' ') {
+      prefix = "• ";
+      content = content.substr(2);
+    } else if (content.starts_with('>')) {
+      content = trimmed(content.substr(1));
+    }
+    std::string markup;
+    for (const auto& run : md::parseInline(content, colors)) {
+      markup += run.markup;
+    }
+    item.markup = md::escape(prefix) + markup;
+    out.push_back(std::move(item));
+  }
+  return out;
+}
+
+} // namespace
+
+void Window::buildCards() {
+  auto layer = std::make_unique<ManualBox>();
+  m_cardsLayer = layer.get();
+  layer->setFill(clearColorSpec());
+  layer->setClipChildren(true);
+  layer->setVisible(false);
+  layer->addChild(ui::input({.out = &m_cardsFilter, .placeholder = "Filter notes…", .fontSize = Style::fontSizeBody,
+                             .controlHeight = Style::controlHeightSm, .clearButtonEnabled = true}));
+  m_cardsFilter->setOnChange([this](const std::string&) {
+    m_cardsTimer.start(std::chrono::milliseconds(200), [this] { rebuildCards(); });
+  });
+  auto scroll = std::make_unique<ScrollView>();
+  m_cardsScroll = scroll.get();
+  scroll->setFill(clearColorSpec());
+  scroll->setRadius(0);
+  scroll->setViewportPaddingH(Style::spaceLg);
+  scroll->setViewportPaddingV(Style::spaceSm);
+  scroll->content()->setAlign(FlexAlign::Stretch);
+  scroll->content()->setGap(Style::spaceSm);
+  layer->addChild(std::move(scroll));
+  m_root->addChild(std::move(layer));
+}
+
+void Window::openCards() {
+  for (std::size_t i = 0; i < m_tabs.size(); ++i) {
+    if (m_tabs[i].path == cardsTab) {
+      selectTab(i);
+      return;
+    }
+  }
+  if (tab().path.empty()) {
+    open(cardsTab);
+  } else {
+    newTab(cardsTab);
+  }
+}
+
+void Window::rebuildCards() {
+  auto& content = *m_cardsScroll->content();
+  while (!content.children().empty()) {
+    content.removeChild(content.children().back().get());
+  }
+  m_cardAreas.clear();
+  if (!m_vault || m_cardColumns <= 0) {
+    m_surface.requestLayout();
+    return;
+  }
+  // Every note, most recently changed first, filtered by name or text.
+  struct Card {
+    std::string path;
+    std::string text;
+    std::int64_t modified = 0;
+  };
+  const auto needle = folded(m_cardsFilter->value());
+  std::vector<Card> cards;
+  for (const auto& entry : m_vault->entries()) {
+    if (entry.folder || !entry.kind.empty()) {
+      continue;
+    }
+    Card card{entry.path, {}, m_vault->modified(entry.path)};
+    try {
+      card.text = m_notes.contains(entry.path) ? m_notes[entry.path].text : m_vault->read(entry.path);
+    } catch (const std::exception&) {
+      continue;
+    }
+    if (!needle.empty() && folded(entry.name).find(needle) == std::string::npos
+        && folded(card.text).find(needle) == std::string::npos) {
+      continue;
+    }
+    cards.push_back(std::move(card));
+  }
+  std::ranges::sort(cards, [](const Card& a, const Card& b) { return a.modified > b.modified; });
+  std::vector<const Card*> pinned;
+  std::vector<const Card*> others;
+  const auto bookmarks = m_vault->bookmarks();
+  for (const auto& card : cards) {
+    const bool bookmarked = std::ranges::any_of(bookmarks, [&card](const Bookmark& b) {
+      return b.type == "file" && b.path == card.path;
+    });
+    (bookmarked ? pinned : others).push_back(&card);
+  }
+
+  const auto palette = colors();
+  const auto section = [&](const char* title, const std::vector<const Card*>& list, bool showTitle) {
+    if (list.empty()) {
+      return;
+    }
+    if (showTitle) {
+      content.addChild(ui::label({.text = title, .fontSize = Style::fontSizeCaption, .fontWeight = FontWeight::SemiBold,
+                                  .color = colorSpecFromRole(ColorRole::OnSurfaceVariant)}));
+    }
+    // Masonry: columns side by side, each card going to the shortest column so far.
+    auto row = ui::row({.align = FlexAlign::Start, .gap = cardGap});
+    std::vector<Flex*> columns;
+    std::vector<float> heights(static_cast<std::size_t>(m_cardColumns), 0.0F);
+    for (int c = 0; c < m_cardColumns; ++c) {
+      Flex* column = nullptr;
+      row->addChild(ui::column({.out = &column, .align = FlexAlign::Stretch, .gap = cardGap, .flexGrow = 1.0F}));
+      columns.push_back(column);
+    }
+    for (const auto* card : list) {
+      bool more = false;
+      const auto lines = excerpt(card->text, palette, more);
+      const auto target = static_cast<std::size_t>(std::ranges::min_element(heights) - heights.begin());
+      heights[target] += 56.0F + static_cast<float>(lines.size()) * 21.0F;
+
+      Flex* box = nullptr;
+      auto frame = ui::column({.out = &box, .align = FlexAlign::Stretch, .gap = 4.0F, .padding = Style::spaceMd,
+                               .fill = colorSpecFromRole(ColorRole::SurfaceContainer), .styleRadius = Style::radiusLg});
+      box->setBorder(colorSpecFromRole(ColorRole::OnSurface, 0.08F), 1.0F);
+      frame->addChild(ui::label({.text = noteName(card->path), .fontSize = Style::fontSizeBody + 1.0F,
+                                 .fontWeight = FontWeight::SemiBold, .color = colorSpecFromRole(ColorRole::OnSurface),
+                                 .maxLines = 2, .ellipsize = TextEllipsize::End}));
+      for (const auto& line : lines) {
+        Label* label = nullptr;
+        frame->addChild(ui::label({.out = &label, .fontSize = Style::fontSizeCaption + 1.0F,
+                                   .fontWeight = line.heading ? FontWeight::SemiBold : FontWeight::Normal,
+                                   .color = colorSpecFromRole(line.heading ? ColorRole::OnSurface
+                                                              : line.done  ? ColorRole::OnSurfaceVariant
+                                                                           : ColorRole::OnSurfaceVariant),
+                                   .maxLines = 3, .ellipsize = TextEllipsize::End}));
+        label->setUseMarkup(true);
+        label->setText(line.markup);
+        if (line.done) {
+          label->setOpacity(0.6F);
+        }
+      }
+      if (more) {
+        frame->addChild(ui::label({.text = "…", .fontSize = Style::fontSizeCaption,
+                                   .color = colorSpecFromRole(ColorRole::OnSurfaceVariant)}));
+      }
+      if (const auto slash = card->path.rfind('/'); slash != std::string::npos) {
+        frame->addChild(ui::label({.text = card->path.substr(0, slash), .fontSize = Style::fontSizeCaption,
+                                   .color = colorSpecFromRole(ColorRole::Primary, 0.8F), .maxLines = 1,
+                                   .ellipsize = TextEllipsize::Start}));
+      }
+      // The whole card answers clicks: open it, or the usual note menu on right-click.
+      const auto path = card->path;
+      InputArea* area = nullptr;
+      frame->addChild(ui::inputArea({
+          .out = &area, .acceptedButtons = InputArea::buttonMask(BTN_LEFT) | InputArea::buttonMask(BTN_RIGHT),
+          .onEnter = [box](const InputArea::PointerData&) {
+            box->setFill(colorSpecFromRole(ColorRole::SurfaceContainerHigh));
+          },
+          .onLeave = [box] { box->setFill(colorSpecFromRole(ColorRole::SurfaceContainer)); },
+          .onPress = [this, path](const InputArea::PointerData& event) {
+            if (event.pressed && event.button == BTN_RIGHT) {
+              const float x = event.sceneX;
+              const float y = event.sceneY;
+              DeferredCall::callLater([this, path, x, y] { openMenu(Menu::Tree, path, x, y); });
+            }
+          },
+          .onClick = [this, path](const InputArea::PointerData& event) {
+            if (event.button == BTN_LEFT) {
+              DeferredCall::callLater([this, path] { open(path); });
+            }
+          },
+      }));
+      area->setParticipatesInLayout(false);
+      m_cardAreas.emplace_back(box, area);
+      columns[target]->addChild(std::move(frame));
+    }
+    content.addChild(std::move(row));
+  };
+  section("Bookmarked", pinned, true);
+  section("Others", others, !pinned.empty());
+  if (cards.empty()) {
+    content.addChild(ui::label({.text = needle.empty() ? "This vault has no notes yet." : "No notes match.",
+                                .fontSize = Style::fontSizeBody,
+                                .color = colorSpecFromRole(ColorRole::OnSurfaceVariant)}));
+  }
+  m_surface.requestLayout();
+}
+
+void Window::layoutCards(Renderer& renderer, float x, float y, float width, float height) {
+  m_cardsLayer->arrange(renderer, {x, y, width, height});
+  const float filterWidth = std::min(480.0F, width - 2 * Style::spaceLg);
+  const float filterTop = Style::spaceMd;
+  m_cardsFilter->arrange(renderer, {(width - filterWidth) / 2, filterTop, filterWidth, Style::controlHeightSm});
+  const float top = filterTop + Style::controlHeightSm + Style::spaceMd;
+  m_cardsScroll->arrange(renderer, {0, top, width, std::max(1.0F, height - top)});
+  m_cardsScroll->setFrameSize(width, std::max(1.0F, height - top));
+  // As many columns as fit; a change rebuilds the masonry.
+  const int columns = std::max(1, static_cast<int>((width - 2 * Style::spaceLg + cardGap) / (cardMinWidth + cardGap)));
+  if (columns != m_cardColumns) {
+    m_cardColumns = columns;
+    DeferredCall::callLater([this] { rebuildCards(); });
+  }
+  // Click areas cover their cards, now that the cards have their sizes.
+  for (const auto& [box, area] : m_cardAreas) {
+    area->arrange(renderer, {0, 0, box->width(), box->height()});
+  }
+}
+
+} // namespace carnet

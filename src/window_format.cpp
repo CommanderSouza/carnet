@@ -257,7 +257,7 @@ void Window::insertSnippet(std::string_view before, std::string_view after) {
 }
 
 void Window::format(int id) {
-  if (tab().path.empty() || tab().path == graphTab || tab().mode != Mode::Edit) {
+  if (tab().path.empty() || specialTab(tab().path) || tab().mode != Mode::Edit) {
     return;
   }
   m_input.setFocus(m_editor->inputArea());

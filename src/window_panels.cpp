@@ -241,7 +241,7 @@ void Window::setRightPanel(RightPanel panel) {
 
 void Window::goToLine(int line) {
   const auto& path = tab().path;
-  if (path.empty() || path == graphTab) {
+  if (path.empty() || specialTab(path)) {
     return;
   }
   if (tab().mode == Mode::Read) {
@@ -289,7 +289,7 @@ void Window::refreshRight() {
     content.removeChild(content.children().back().get());
   }
   const auto current = m_tabs.empty() ? std::string{} : tab().path;
-  const bool noteOpen = !current.empty() && current != graphTab;
+  const bool noteOpen = !current.empty() && !specialTab(current);
   const auto openRow = [this](std::string text, const char* glyph, std::string path, bool dim = false) {
     auto button = listRow(std::move(text), glyph, 0.0F, false, [this, path] {
       DeferredCall::callLater([this, path] { open(path); });

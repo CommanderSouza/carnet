@@ -148,6 +148,7 @@ void Window::rebuildTabs() {
     const bool selected = i == m_selected;
     const auto title = m_tabs[i].path.empty()       ? std::string("New tab")
                        : m_tabs[i].path == graphTab ? std::string("Graph view")
+                       : m_tabs[i].path == cardsTab ? std::string("All notes")
                                                     : noteName(m_tabs[i].path);
     // Family tabs (as in Luciole and Lucarne): a rounded pill, primary when selected.
     auto chip = ui::row({.align = FlexAlign::Center, .gap = 0.0F, .paddingH = Style::spaceXs,
@@ -272,7 +273,7 @@ void Window::openLink(const md::Run& run) {
 }
 
 void Window::setMode(Mode mode) {
-  if (tab().path.empty() || tab().path == graphTab) {
+  if (tab().path.empty() || specialTab(tab().path)) {
     return;
   }
   if (tab().mode == Mode::Edit && !m_shownPath.empty()) {
@@ -288,9 +289,11 @@ void Window::setMode(Mode mode) {
 void Window::showCurrent() {
   const auto& current = tab();
   const bool graph = current.path == graphTab;
-  const bool empty = current.path.empty() || graph;
+  const bool cards = current.path == cardsTab;
+  const bool empty = current.path.empty() || graph || cards;
   m_graphLayer->setVisible(graph);
-  m_nav->setVisible(!graph);
+  m_cardsLayer->setVisible(cards);
+  m_nav->setVisible(!graph && !cards);
   m_welcome->setVisible(current.path.empty());
   m_editorLayer->setVisible(!empty && current.mode == Mode::Edit);
   m_reader->setVisible(!empty && current.mode == Mode::Read);
@@ -308,6 +311,16 @@ void Window::showCurrent() {
     return;
   }
   m_graphTimer.stop();
+  if (cards) {
+    m_surface.setTitle("All notes");
+    m_shownPath.clear();
+    m_status->setText("");
+    m_editor->setEnabled(false);
+    rebuildCards();
+    refreshRight();
+    m_surface.requestLayout();
+    return;
+  }
   if (empty) {
     m_breadcrumb->setText("");
     m_surface.setTitle("Notes");
@@ -355,7 +368,7 @@ void Window::showCurrent() {
 
 void Window::updateStatus() {
   const auto& current = tab();
-  if (current.path.empty() || current.path == graphTab) {
+  if (current.path.empty() || specialTab(current.path)) {
     m_status->setText("");
     return;
   }

@@ -5,8 +5,7 @@ working on the same vaults. A *carnet* is a notebook. The icon is a gold noteboo
 bookmark on an indigo disc, alongside Lucarne, Lueur, Veilleuse, Rossignol, Clarté, Cadastre,
 Vigie, Sillage, Diapason, Gigogne and Luciole.
 
-It uses the pinned Noctalia UI toolkit from Luciole (with Lucarne's editor patches and a live
-preview patch that measures the caret from the formatted text), without
+It uses the pinned Noctalia UI toolkit from Luciole (with Lucarne's editor patches), without
 GTK or Qt. It appears as **Notes** in launchers; its app ID is `local.carnet.Notes`.
 
 ## Obsidian compatibility
@@ -26,7 +25,7 @@ the same vault works in Obsidian on a phone and in Carnet here:
 
 ## The window
 
-- **Ribbon** (far left): quick switcher, graph view, today's daily note, command palette.
+- **Ribbon** (far left): quick switcher, graph view, cards, today's daily note, command palette.
 - **Sidebar**: Files, Search and Bookmarks, chosen at its top; the vault switcher at the bottom
   left lists Carnet's and Obsidian's vaults and can open any folder as a vault.
 - **Tabs** in the header, one note each, with back and forward history; the menu at their right
@@ -35,11 +34,13 @@ the same vault works in Obsidian on a phone and in Carnet here:
   all tags with counts, all properties, and the note's outline (click a heading to jump to it).
 - **Graph view** (ribbon or command palette): every note and the links between them. Drag to
   pan, scroll to zoom, hover to light a note's neighbours, click to open it.
-- **Edit / Reading** toggle (Ctrl+E): the editor works like Obsidian's live preview, with
-  headings, bold, italic, links, highlights, code and tasks shown formatted and their Markdown
-  marks hidden except on the line being edited (a setting turns this off); reading view
+- **Edit / Reading** toggle (Ctrl+E): the editor shows the Markdown with colours; reading view
   renders headings, lists, clickable tasks, callouts, quotes, tables, code, properties and
   links.
+- **Cards** (ribbon or command palette): every note as a card with its title and first lines,
+  like Google Keep, in as many columns as fit. Bookmarked notes sit in their own section on
+  top, the rest follow from the most recently changed. Filter at the top; click a card to open
+  it, right-click for the note menu.
 - **Right-click in the editor**: add a link or an external link; Format (bold, italic,
   strikethrough, highlight, code, math, comment, clear); Paragraph (bullet, numbered and task
   lists, headings 1–6, body, quote); Insert (footnote, table, callout, rule, code and math
@@ -61,13 +62,11 @@ the same vault works in Obsidian on a phone and in Carnet here:
 
 ## Roadmap
 
-1. **Done (0.1)**: the layout above, editing, reading view, search, bookmarks, quick switcher,
-   command palette, daily notes, right sidebar panels, graph view.
+1. **Done (0.2)**: everything above.
 2. **WebDAV sync** (Nextcloud): built in, bidirectional, on start and after changes. It will
    follow the model of the Obsidian Nextcloud Sync plugin (SHA-256 hashes, file IDs and ETags,
    three-way merge of Markdown, mass-delete guard) so both stay in step through the server.
-3. **Canvas** (JSON Canvas, the format Obsidian uses).
-4. **Bases**, outline, tags pane, templates, link updates on rename.
+3. Later, if wanted: Obsidian canvas and bases files, link updates on rename, templates.
 
 ## Build and run
 

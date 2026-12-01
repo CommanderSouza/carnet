@@ -43,6 +43,10 @@ std::unique_ptr<Button> listRow(std::string text, const char* glyph, float inden
                                 std::function<void()> click, std::function<void(float, float)> rightClick = nullptr);
 // The tab path that shows the graph instead of a note.
 inline constexpr const char* graphTab = "::graph";
+// The tab path that shows every note as a card, like Google Keep.
+inline constexpr const char* cardsTab = "::cards";
+// Tabs that show a view of the vault rather than one note.
+inline bool specialTab(const std::string& path) { return path == graphTab || path == cardsTab; }
 
 // The Obsidian-style window: icon ribbon, sidebar (files, search, bookmarks) with the vault
 // switcher, note tabs in the header, and each note in an editing or reading view.
@@ -148,6 +152,12 @@ private:
   void layoutGraph(Renderer& renderer, float x, float y, float width, float height);
   int graphNodeAt(float localX, float localY) const;
 
+  // window_cards.cpp
+  void buildCards();
+  void openCards();
+  void rebuildCards();
+  void layoutCards(Renderer& renderer, float x, float y, float width, float height);
+
   // window_notes.cpp
   void newTab(std::string path = {});
   void selectTab(std::size_t index);
@@ -209,9 +219,6 @@ private:
   float m_editorSize = 16.0F;
   float m_readingSize = 16.0F;
   bool m_readableLine = true;
-  bool m_livePreview = true;   // formatting shown while editing, raw only on the caret's lines
-  int m_previewFirst = -1;
-  int m_previewLast = -1;
   bool m_pickingEditorFont = true;
   Timer m_saveTimer;
   Timer m_pollTimer;
@@ -238,6 +245,13 @@ private:
   float m_menuFrameX = 0.0F;
   float m_menuFrameY = 0.0F;
   std::vector<std::pair<int, Node*>> m_headings; // reading view: source line -> heading node
+  // Cards
+  Box* m_cardsLayer = nullptr;
+  Input* m_cardsFilter = nullptr;
+  ScrollView* m_cardsScroll = nullptr;
+  std::vector<std::pair<Flex*, InputArea*>> m_cardAreas; // each card and the area that makes it clickable
+  int m_cardColumns = 0;
+  Timer m_cardsTimer;
   // Graph
   Box* m_graphLayer = nullptr;
   InputArea* m_graphInput = nullptr;

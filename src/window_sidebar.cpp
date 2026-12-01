@@ -337,8 +337,10 @@ void Window::openMenu(Menu menu, std::string path, float x, float y) {
     for (std::size_t i = 0; i < m_tabs.size() && i < 30; ++i) {
       const auto& item = m_tabs[i].path;
       entries.push_back({.id = 100 + static_cast<int>(i),
-                         .label = item.empty() ? std::string("New tab") : item == graphTab ? std::string("Graph view")
-                                                                                            : noteName(item),
+                         .label = item.empty()        ? std::string("New tab")
+                                  : item == graphTab ? std::string("Graph view")
+                                  : item == cardsTab ? std::string("All notes")
+                                                     : noteName(item),
                          .radio = true, .toggleState = i == m_selected ? 1 : 0});
     }
     m_menu->setOnActivate([this](const ContextMenuControlEntry& entry) {
@@ -347,7 +349,7 @@ void Window::openMenu(Menu menu, std::string path, float x, float y) {
       DeferredCall::callLater([this, id] {
         if (id == 1) {
           for (const auto& item : m_tabs) {
-            if (!item.path.empty() && item.path != graphTab && !m_vault->bookmarked(item.path)) {
+            if (!item.path.empty() && !specialTab(item.path) && !m_vault->bookmarked(item.path)) {
               m_vault->setBookmarked(item.path, true);
             }
           }

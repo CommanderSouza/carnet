@@ -76,6 +76,7 @@ std::vector<Window::Command> Window::commands() {
       {"Open quick switcher", "files", "Ctrl+O", [this] { DeferredCall::callLater([this] { openDialog(Dialog::Switcher); }); }},
       {"Open today's daily note", "calendar", "", [this] { openDaily(); }},
       {"Open graph view", "affiliate", "", [this] { openGraph(); }},
+      {"Show all notes as cards", "layout-grid", "", [this] { openCards(); }},
       {"Toggle right sidebar", "layout-sidebar-right", "", [this] { setRightBar(!m_rightOpen); }},
       {"Show backlinks", "arrow-right-to-arc", "", [this] { setRightPanel(RightPanel::Backlinks); }},
       {"Show outgoing links", "arrow-right-from-arc", "", [this] { setRightPanel(RightPanel::Outgoing); }},
@@ -332,12 +333,6 @@ void Window::filterDialog() {
     section("Editing view");
     line("Font", fontButton(true));
     line("Size", sizeStepper(true));
-    line("Live preview (formatting shown while editing)",
-         ui::checkbox({.checked = m_livePreview, .onChange = [this](bool on) {
-                         m_livePreview = on;
-                         saveSettings();
-                         applyFonts();
-                       }}));
     section("Reading view");
     line("Font", fontButton(false));
     line("Size", sizeStepper(false));

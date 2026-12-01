@@ -1,6 +1,6 @@
 pkgname=carnet
-pkgver=0.1.0
-pkgrel=10
+pkgver=0.2.0
+pkgrel=1
 pkgdesc='Obsidian-compatible Markdown notes for Wayland with Noctalia UI'
 arch=('x86_64')
 license=('MIT')
