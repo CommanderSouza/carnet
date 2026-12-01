@@ -369,13 +369,13 @@ void Window::showCurrent() {
 void Window::updateStatus() {
   const auto& current = tab();
   if (current.path.empty() || specialTab(current.path)) {
-    m_status->setText(statusText(""));
+    m_status->setText((""));
     m_surface.requestLayout();
     return;
   }
   const auto [wordCount, characters] = md::counts(note(current.path).text);
   m_backlinkCount = m_vault->backlinks(current.path).size();
-  m_status->setText(statusText(std::format("{} backlink{}    {} word{}    {} character{}", m_backlinkCount,
+  m_status->setText((std::format("{} backlink{}    {} word{}    {} character{}", m_backlinkCount,
                                            m_backlinkCount == 1 ? "" : "s", wordCount, wordCount == 1 ? "" : "s",
                                            characters, characters == 1 ? "" : "s")));
   m_surface.requestLayout();
@@ -394,7 +394,7 @@ void Window::edited(const std::string& text) {
   // Saved shortly after typing stops, like Obsidian; nothing to press.
   m_saveTimer.start(std::chrono::milliseconds(700), [this] { saveNow(); });
   const auto [wordCount, characters] = md::counts(text);
-  m_status->setText(statusText(std::format("{} backlink{}    {} word{}    {} character{}", m_backlinkCount,
+  m_status->setText((std::format("{} backlink{}    {} word{}    {} character{}", m_backlinkCount,
                                            m_backlinkCount == 1 ? "" : "s", wordCount, wordCount == 1 ? "" : "s",
                                            characters, characters == 1 ? "" : "s")));
   m_surface.requestLayout();
@@ -422,7 +422,6 @@ void Window::saveNow() {
   if (wrote) {
     m_fingerprint = m_vault->fingerprint(); // our own write is not an outside change
     refreshRight();
-    scheduleSync(5); // sync on change, once typing has settled
   }
 }
 

@@ -184,10 +184,6 @@ void Window::openDialog(Dialog dialog, std::string path) {
 }
 
 void Window::closeDialog() {
-  if (m_dialogKind == Dialog::Settings) {
-    storePassword(); // address, user and password typed in Settings
-    m_syncStatusLabel = nullptr;
-  }
   m_dialogKind = Dialog::None;
   m_shade->setVisible(false);
   m_choices.clear();
@@ -207,7 +203,6 @@ void Window::filterDialog() {
   m_choices.clear();
   m_choiceButtons.clear();
   m_choiceRows.clear();
-  m_syncStatusLabel = nullptr; // rebuilt below if Settings shows again
   m_highlight = 0;
   m_rowOffset = 0;
   const auto query = m_dialogInput->value();
@@ -341,49 +336,6 @@ void Window::filterDialog() {
     section("Reading view");
     line("Font", fontButton(false));
     line("Size", sizeStepper(false));
-    section("Sync (WebDAV, e.g. Nextcloud)");
-    const auto field = [this, &line](const char* text, std::string value, const char* placeholder, bool password,
-                                     std::function<void(const std::string&)> changed) {
-      Input* input = nullptr;
-      line(text, ui::input({.out = &input, .value = std::move(value), .placeholder = placeholder,
-                            .fontSize = Style::fontSizeCaption, .controlHeight = Style::controlHeightSm,
-                            .passwordMode = password, .width = 280.0F}));
-      input->setOnChange(std::move(changed));
-    };
-    field("Folder address", m_syncUrl, "https://cloud.example/remote.php/dav/files/you/Notes", false,
-          [this](const std::string& value) { m_syncUrl = value; });
-    field("Username", m_syncUser, "you", false, [this](const std::string& value) { m_syncUser = value; });
-    field("Password", m_syncPassword, "app password", true, [this](const std::string& value) {
-      m_syncPassword = value;
-      m_syncPasswordDirty = true;
-    });
-    line("Sync on start and on change", ui::toggle({.checked = m_syncEnabled, .onChange = [this](bool on) {
-                                                        m_syncEnabled = on;
-                                                        storePassword();
-                                                        if (on) {
-                                                          scheduleSync(1);
-                                                        }
-                                                      }}));
-    {
-      auto row = ui::row({.align = FlexAlign::Center, .gap = Style::spaceMd, .paddingV = 2.0F});
-      row->addChild(ui::label({.out = &m_syncStatusLabel, .text = m_syncStatus.empty() ? std::string("Not synced yet")
-                                                                                       : m_syncStatus,
-                               .fontSize = Style::fontSizeCaption,
-                               .color = colorSpecFromRole(ColorRole::OnSurfaceVariant), .maxLines = 3,
-                               .flexGrow = 1.0F}));
-      row->addChild(ui::button({.text = "Sync now", .glyph = "refresh", .glyphSize = Style::baseGlyphSize,
-                                .controlHeight = Style::controlHeightSm, .variant = ButtonVariant::Outline,
-                                .onClick = [this] {
-                                  storePassword();
-                                  // A deliberate sync may delete many files; the guard asked for this click.
-                                  startSync(true);
-                                }}));
-      m_dialogList->addChild(std::move(row));
-    }
-    m_dialogList->addChild(ui::label({.text = "Use a Nextcloud app password (Settings › Security). Keep desktop "
-                                              "Obsidian from syncing this vault at the same time; your phone is fine.",
-                                      .fontSize = Style::fontSizeCaption,
-                                      .color = colorSpecFromRole(ColorRole::OnSurfaceVariant, 0.8F), .maxLines = 4}));
     section("Layout");
     line("Readable line length", ui::toggle({.checked = m_readableLine, .onChange = [this](bool on) {
                                                  m_readableLine = on;

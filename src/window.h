@@ -15,7 +15,6 @@
 #include <optional>
 #include <set>
 #include <string>
-#include <thread>
 #include <vector>
 
 class Box;
@@ -153,14 +152,6 @@ private:
   void layoutGraph(Renderer& renderer, float x, float y, float width, float height);
   int graphNodeAt(float localX, float localY) const;
 
-  // window_sync.cpp: WebDAV sync
-  void loadSyncSettings();
-  void startSync(bool force = false);
-  void scheduleSync(int seconds);
-  void finishSync(std::string status, std::string error);
-  void storePassword();
-  std::string statusText(const std::string& counts) const;
-
   // window_cards.cpp
   void buildCards();
   void openCards();
@@ -220,14 +211,8 @@ private:
   Panel m_panel = Panel::Files;
   bool m_sidebarOpen = true;
   float m_sidebarProgress = 1.0F; // animated width share of the sidebar
-  float sidebarWidth = 272.0F;    // both sidebars: drag their inner edge to resize
-  float rightWidth = 290.0F;
-  InputArea* m_resizeHandles[2] = {}; // left, right
-  Box* m_resizeLines[2] = {};
-  int m_resizing = -1;
-  float m_resizeStartX = 0.0F;
-  float m_resizeStartWidth = 0.0F;
-  void buildResizeHandles();
+  float sidebarWidth = 240.0F;
+  float rightWidth = 270.0F;
   float m_pointerX = 0.0F;
   float m_pointerY = 0.0F;
   // Settings
@@ -262,21 +247,6 @@ private:
   float m_menuFrameX = 0.0F;
   float m_menuFrameY = 0.0F;
   std::vector<std::pair<int, Node*>> m_headings; // reading view: source line -> heading node
-  // Sync
-  std::string m_syncUrl;
-  std::string m_syncUser;
-  std::string m_syncPassword;  // from the keyring, kept only in memory
-  bool m_syncPasswordDirty = false;
-  bool m_syncEnabled = false;
-  bool m_syncRunning = false;
-  bool m_syncAgain = false;
-  bool m_syncForce = false;
-  bool m_syncJustFinished = false;
-  std::string m_syncStatus;    // "Synced 14:02", "Syncing…", ...
-  Timer m_syncTimer;
-  Timer m_syncPeriodic;
-  std::jthread m_syncWorker;
-  Label* m_syncStatusLabel = nullptr; // in Settings, while open
   std::size_t m_backlinkCount = 0;
   // Cards
   Box* m_cardsLayer = nullptr;

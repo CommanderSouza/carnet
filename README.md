@@ -60,29 +60,15 @@ the same vault works in Obsidian on a phone and in Carnet here:
 | `Alt+←` / `Alt+→` | Back / forward |
 | `F1` / `F10` / `F11` | Shortcuts / command palette / fullscreen |
 
-## Sync (WebDAV)
+## Sync
 
-Settings › Sync connects a vault to a WebDAV folder, such as Nextcloud's
-`https://cloud.example/remote.php/dav/files/USER/Notes`. Carnet syncs when the vault opens, a
-few seconds after changes (yours or another app's) and every three minutes for changes made
-elsewhere; **Sync now** runs it at once.
-
-- Two-way, on the model of the Obsidian Nextcloud Sync plugin: each file is compared by its
-  SHA-256 hash here and its ETag on the server against the last sync.
-- A note changed on both sides is merged line by line; if both changed the same lines, the
-  server's version is kept beside yours as "Note (conflict DATE).md". Nothing is lost.
-- Deleted on one side means deleted on the other; files removed here go to the vault's
-  `.trash`. If a sync would delete more than a quarter of the files, it stops and waits for
-  **Sync now**.
-- Hidden folders (`.obsidian`, `.trash`) are not synced. The password stays in the system
-  keyring; the address and user are in `~/.local/state/carnet/sync.json`, and the sync state in
-  `~/.local/state/carnet/sync/`.
-- Do not let desktop Obsidian sync the same vault at the same time; a phone with the Nextcloud
-  plugin is fine, as both meet only on the server.
+Carnet does not sync by itself: keep the vault in a folder that
+[Navette](https://git.disroot.org/souzaricardo/navette) syncs with your WebDAV server
+(Nextcloud and others). Carnet picks up files that change on disk within two seconds.
 
 ## Roadmap
 
-1. **Done (0.3)**: everything above.
+1. **Done (0.4)**: everything above.
 2. Later, if wanted: Obsidian canvas and bases files, link updates on rename, templates.
 
 ## Package

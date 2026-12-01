@@ -147,7 +147,9 @@ void Window::refreshTree() {
       continue;
     }
     hiddenUnder.clear();
-    const float indent = static_cast<float>(entry.depth) * 16.0F;
+    // Like Luciole's tree: an even step per level; a file lines up with its sibling folders' icons.
+    const float indent = static_cast<float>(entry.depth) * 14.0F;
+    const float chevronSlot = Style::baseGlyphSize - 2.0F + Style::spaceXs;
     const auto path = entry.path;
     const auto menu = [this, path](float x, float y) {
       DeferredCall::callLater([this, path, x, y] { openMenu(Menu::Tree, path, x, y); });
@@ -157,18 +159,32 @@ void Window::refreshTree() {
       if (collapsed) {
         hiddenUnder = path + "/";
       }
-      m_tree->content()->addChild(listRow(entry.name, collapsed ? "chevron-right" : "chevron-down", indent, false,
-                                      [this, path] {
-                                        if (!m_collapsed.erase(path)) {
-                                          m_collapsed.insert(path);
-                                        }
-                                        saveSettings();
-                                        DeferredCall::callLater([this] { refreshTree(); });
-                                      },
-                                      menu));
+      auto folderRow = listRow(entry.name, collapsed ? "chevron-right" : "chevron-down", indent, false,
+                               [this, path] {
+                                 if (!m_collapsed.erase(path)) {
+                                   m_collapsed.insert(path);
+                                 }
+                                 saveSettings();
+                                 DeferredCall::callLater([this] { refreshTree(); });
+                               },
+                               menu);
+      // A folder icon between the chevron and the name, open while expanded.
+      auto icon = ui::glyph({.glyph = collapsed ? "folder" : "folder-open", .glyphSize = Style::baseGlyphSize - 1.0F,
+                             .color = colorSpecFromRole(ColorRole::OnSurfaceVariant)});
+      icon->setHitTestVisible(false);
+      const auto& children = folderRow->children();
+      std::size_t at = children.size();
+      for (std::size_t i = 0; i < children.size(); ++i) {
+        if (children[i].get() == folderRow->label()) {
+          at = i;
+          break;
+        }
+      }
+      folderRow->insertChildAt(at, std::move(icon));
+      m_tree->content()->addChild(std::move(folderRow));
       continue;
     }
-    auto button = listRow(entry.name, nullptr, indent + 18.0F, path == current,
+    auto button = listRow(entry.name, nullptr, indent + chevronSlot, path == current,
                       [this, path, kind = entry.kind] {
                         if (kind.empty()) {
                           DeferredCall::callLater([this, path] { open(path); });
