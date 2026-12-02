@@ -36,6 +36,8 @@ typedef struct _XdpPortal XdpPortal;
 
 namespace carnet {
 
+// "~/Cloud" for a folder in the home directory.
+std::string tildePath(const std::filesystem::path& path);
 // Quiet list rows like Obsidian's: no fill until hovered, a soft grey when selected.
 void styleRow(Button& button, bool selected);
 // A sidebar list row; `rightClick` gets the pointer position.
@@ -70,7 +72,7 @@ private:
 
   enum class Panel { Files, Search, Bookmarks };
   enum class Mode { Edit, Read };
-  enum class Dialog { None, Switcher, Commands, NewNote, Rename, NewFolder, Delete, Shortcuts, Settings, FontPicker };
+  enum class Dialog { None, Switcher, Commands, NewNote, Rename, NewFolder, Delete, Shortcuts, Settings, FontPicker, Vaults };
   enum class Menu { None, Note, Tree, Vault, Tabs, Editor };
   enum class RightPanel { Backlinks, Outgoing, Tags, Properties, Outline };
   struct GraphNode {
@@ -109,6 +111,7 @@ private:
   void key(const KeyboardEvent& event);
   bool shortcut(const KeyboardEvent& event);
   void openVault(const std::filesystem::path& root);
+  void forgetVault(const std::string& root);
   void chooseVault();
   void loadSettings();
   void saveSettings() const;

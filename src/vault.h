@@ -35,8 +35,6 @@ struct Bookmark {
 std::string vaultName(const std::filesystem::path& root);
 // "Tasks" for "ToDo Lists/Tasks.md".
 std::string noteName(std::string_view path);
-// Vaults Obsidian knows about, from ~/.config/obsidian/obsidian.json.
-std::vector<std::filesystem::path> obsidianVaults();
 
 class Vault {
 public:

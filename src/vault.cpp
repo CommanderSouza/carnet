@@ -122,32 +122,6 @@ std::string noteName(std::string_view path) {
   return withoutExtension(name);
 }
 
-std::vector<fs::path> obsidianVaults() {
-  std::vector<fs::path> out;
-  const auto file = fs::path(g_get_user_config_dir()) / "obsidian/obsidian.json";
-  JsonNode* root = readJson(file);
-  if (!root) {
-    return out;
-  }
-  if (JSON_NODE_HOLDS_OBJECT(root)) {
-    JsonObject* object = json_node_get_object(root);
-    if (json_object_has_member(object, "vaults")) {
-      JsonObject* vaults = json_object_get_object_member(object, "vaults");
-      GList* members = vaults ? json_object_get_members(vaults) : nullptr;
-      for (GList* it = members; it; it = it->next) {
-        JsonObject* vault = json_object_get_object_member(vaults, static_cast<const char*>(it->data));
-        const auto path = memberString(vault, "path");
-        if (!path.empty() && fs::is_directory(path)) {
-          out.emplace_back(path);
-        }
-      }
-      g_list_free(members);
-    }
-  }
-  json_node_unref(root);
-  return out;
-}
-
 Vault::Vault(fs::path root) : m_root(std::move(root)) {}
 
 void Vault::scan() {

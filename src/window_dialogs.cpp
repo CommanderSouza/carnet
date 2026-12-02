@@ -110,6 +110,7 @@ std::vector<Window::Command> Window::commands() {
       {"Go back", "arrow-left", "Alt+←", [this] { goBack(false); }},
       {"Go forward", "arrow-right", "Alt+→", [this] { goBack(true); }},
       {"Open another vault…", "folder-open", "", [this] { chooseVault(); }},
+      {"Manage vaults", "settings", "", [this] { DeferredCall::callLater([this] { openDialog(Dialog::Vaults); }); }},
       {"Toggle fullscreen", "maximize", "F11", [this] { m_surface.toggleFullscreen(); }},
       {"Settings", "settings", "", [this] { DeferredCall::callLater([this] { openDialog(Dialog::Settings); }); }},
       {"Keyboard shortcuts", "keyboard", "F1", [this] { DeferredCall::callLater([this] { openDialog(Dialog::Shortcuts); }); }},
@@ -129,8 +130,10 @@ void Window::openDialog(Dialog dialog, std::string path) {
                         || dialog == Dialog::Delete;
   m_dialogTitle->setVisible(!picker);
   m_dialogText->setVisible(dialog == Dialog::Delete);
-  m_dialogInput->setVisible(dialog != Dialog::Delete && dialog != Dialog::Shortcuts && dialog != Dialog::Settings);
-  m_dialogList->setVisible(picker || dialog == Dialog::Shortcuts || dialog == Dialog::Settings);
+  m_dialogInput->setVisible(dialog != Dialog::Delete && dialog != Dialog::Shortcuts && dialog != Dialog::Settings
+                            && dialog != Dialog::Vaults);
+  m_dialogList->setVisible(picker || dialog == Dialog::Shortcuts || dialog == Dialog::Settings
+                           || dialog == Dialog::Vaults);
   m_dialogActions->setVisible(question);
   m_dialogInput->setValue("");
   switch (dialog) {
@@ -166,6 +169,7 @@ void Window::openDialog(Dialog dialog, std::string path) {
     break;
   case Dialog::Shortcuts: m_dialogTitle->setText("Keyboard Shortcuts"); break;
   case Dialog::Settings: m_dialogTitle->setText("Settings"); break;
+  case Dialog::Vaults: m_dialogTitle->setText("Vaults"); break;
   case Dialog::FontPicker:
     m_dialogInput->setPlaceholder(m_pickingEditorFont ? "Font for editing…" : "Font for reading…");
     break;
@@ -293,6 +297,51 @@ void Window::filterDialog() {
     }
     break;
   }
+  case Dialog::Vaults: {
+    // Every vault Carnet knows: open one, or take it off the list (its files stay).
+    for (const auto& root : m_knownVaults) {
+      const bool current = m_vault && root == m_vault->root().string();
+      auto row = ui::row({.align = FlexAlign::Center, .gap = Style::spaceMd, .paddingV = 4.0F});
+      row->addChild(ui::glyph({.glyph = current ? "folder-open" : "folder", .glyphSize = Style::baseGlyphSize + 2.0F,
+                               .color = colorSpecFromRole(current ? ColorRole::Primary : ColorRole::OnSurfaceVariant)}));
+      row->addChild(ui::column({.align = FlexAlign::Stretch, .gap = 1.0F, .flexGrow = 1.0F},
+                               ui::label({.text = vaultName(root), .fontSize = Style::fontSizeBody,
+                                          .fontWeight = FontWeight::SemiBold,
+                                          .color = colorSpecFromRole(ColorRole::OnSurface), .maxLines = 1}),
+                               ui::label({.text = tildePath(root), .fontSize = Style::fontSizeCaption,
+                                          .color = colorSpecFromRole(ColorRole::OnSurfaceVariant), .maxLines = 1,
+                                          .ellipsize = TextEllipsize::Start})));
+      if (current) {
+        row->addChild(ui::label({.text = "Open now", .fontSize = Style::fontSizeCaption,
+                                 .color = colorSpecFromRole(ColorRole::Primary)}));
+      } else {
+        row->addChild(ui::button({.text = "Open", .controlHeight = Style::controlHeightSm,
+                                  .variant = ButtonVariant::Ghost, .onClick = [this, root] {
+                                    closeDialog();
+                                    DeferredCall::callLater([this, root] { openVault(root); });
+                                  }}));
+        row->addChild(ui::button({.text = "Remove", .glyph = "x", .glyphSize = Style::baseGlyphSize,
+                                  .controlHeight = Style::controlHeightSm, .variant = ButtonVariant::Ghost,
+                                  .tooltip = "Take it off this list; the folder and its notes stay",
+                                  .onClick = [this, root] {
+                                    DeferredCall::callLater([this, root] {
+                                      forgetVault(root);
+                                      filterDialog();
+                                    });
+                                  }}));
+      }
+      m_dialogList->addChild(std::move(row));
+    }
+    m_dialogList->addChild(ui::row({.align = FlexAlign::Center, .justify = FlexJustify::End, .paddingV = 4.0F},
+                                   ui::button({.text = "Open folder as vault…", .glyph = "folder-open",
+                                               .glyphSize = Style::baseGlyphSize,
+                                               .controlHeight = Style::controlHeightSm,
+                                               .variant = ButtonVariant::Outline, .onClick = [this] {
+                                                 closeDialog();
+                                                 DeferredCall::callLater([this] { chooseVault(); });
+                                               }})));
+    break;
+  }
   case Dialog::Settings: {
     const auto section = [this](const char* text) {
       m_dialogList->addChild(ui::label({.text = text, .fontSize = Style::fontSizeCaption,
@@ -412,7 +461,8 @@ void Window::confirmDialog() {
   case Dialog::Commands:
   case Dialog::FontPicker: activate(m_highlight); return;
   case Dialog::Shortcuts:
-  case Dialog::Settings: closeDialog(); return;
+  case Dialog::Settings:
+  case Dialog::Vaults: closeDialog(); return;
   case Dialog::Rename: {
     const auto name = m_dialogInput->value();
     const auto from = m_dialogPath;

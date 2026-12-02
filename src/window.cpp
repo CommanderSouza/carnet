@@ -92,8 +92,6 @@ Window::Window(WaylandConnection& connection, RenderContext& renderer, TextInput
     openVault(fs::absolute(vault));
   } else if (!m_knownVaults.empty() && fs::is_directory(m_knownVaults.front())) {
     openVault(m_knownVaults.front());
-  } else if (const auto obsidian = obsidianVaults(); !obsidian.empty()) {
-    openVault(obsidian.front());
   } else {
     // No vault yet: start one in ~/Notes, the folder Obsidian suggests too.
     const auto home = fs::path(g_get_home_dir()) / "Notes";
@@ -663,6 +661,36 @@ void Window::openVault(const fs::path& root) {
   refreshSearch();
   rebuildTabs();
   showCurrent();
+  saveSettings();
+}
+
+std::string tildePath(const fs::path& path) {
+  const std::string home = g_get_home_dir();
+  const auto text = path.string();
+  return text == home ? "~" : text.starts_with(home + "/") ? "~" + text.substr(home.size()) : text;
+}
+
+void Window::forgetVault(const std::string& root) {
+  // Only the list and the saved tabs go; the folder and its notes stay where they are.
+  std::erase(m_knownVaults, root);
+  JsonParser* parser = json_parser_new();
+  if (json_parser_load_from_file(parser, settingsFile().c_str(), nullptr)) {
+    JsonNode* node = json_parser_get_root(parser);
+    JsonObject* object = node && JSON_NODE_HOLDS_OBJECT(node) ? json_node_get_object(node) : nullptr;
+    if (object && json_object_has_member(object, "sessions")) {
+      json_object_remove_member(json_object_get_object_member(object, "sessions"), root.c_str());
+      JsonGenerator* generator = json_generator_new();
+      json_generator_set_pretty(generator, TRUE);
+      json_generator_set_root(generator, node);
+      gsize length = 0;
+      gchar* text = json_generator_to_data(generator, &length);
+      g_file_set_contents_full(settingsFile().c_str(), text, static_cast<gssize>(length),
+                               G_FILE_SET_CONTENTS_CONSISTENT, 0600, nullptr);
+      g_free(text);
+      g_object_unref(generator);
+    }
+  }
+  g_object_unref(parser);
   saveSettings();
 }
 

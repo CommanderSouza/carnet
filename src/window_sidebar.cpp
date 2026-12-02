@@ -22,6 +22,7 @@ enum MenuId {
   NewNoteHere,
   NewFolderHere,
   OpenFolderVault = 50,
+  ManageVaults,
   VaultBase = 100,
 };
 
@@ -321,23 +322,23 @@ void Window::openMenu(Menu menu, std::string path, float x, float y) {
     }
     break;
   case Menu::Vault: {
-    std::vector<std::string> vaults = m_knownVaults;
-    for (const auto& known : obsidianVaults()) {
-      if (std::ranges::find(vaults, known.string()) == vaults.end()) {
-        vaults.push_back(known.string());
-      }
-    }
+    const std::vector<std::string> vaults = m_knownVaults;
     for (std::size_t i = 0; i < vaults.size() && i < 20; ++i) {
+      // Where it lives, beside the name: two vaults may both be called "Notes".
       entries.push_back({.id = VaultBase + static_cast<int>(i), .label = vaultName(vaults[i]), .radio = true,
-                         .toggleState = vaults[i] == m_vault->root().string() ? 1 : 0, .glyph = "folder"});
+                         .toggleState = vaults[i] == m_vault->root().string() ? 1 : 0, .glyph = "folder",
+                         .shortcut = tildePath(std::filesystem::path(vaults[i]).parent_path())});
     }
     entries.push_back({.label = "", .separator = true});
     entries.push_back({.id = OpenFolderVault, .label = "Open folder as vault…", .glyph = "folder-open"});
+    entries.push_back({.id = ManageVaults, .label = "Manage vaults…", .glyph = "settings"});
     m_menu->setOnActivate([this, vaults](const ContextMenuControlEntry& entry) {
       const int id = entry.id;
       closeMenu();
       if (id == OpenFolderVault) {
         chooseVault();
+      } else if (id == ManageVaults) {
+        DeferredCall::callLater([this] { openDialog(Dialog::Vaults); });
       } else if (id >= VaultBase && static_cast<std::size_t>(id - VaultBase) < vaults.size()) {
         const auto chosen = vaults[static_cast<std::size_t>(id - VaultBase)];
         DeferredCall::callLater([this, chosen] { openVault(chosen); });
