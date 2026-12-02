@@ -80,17 +80,11 @@ public:
   bool bookmarked(std::string_view path) const;
   void setBookmarked(std::string_view path, bool on) const;
 
-  // Today's daily note path per .obsidian/daily-notes.json (folder and format), creating
-  // it from the configured template when missing.
-  std::string dailyNote() const;
 
 private:
   std::filesystem::path m_root;
   std::vector<Entry> m_entries;
 };
 
-// Formats a date with Moment.js tokens (YYYY, MM, DD, ddd, dddd, MMM, MMMM, ...), which is
-// what Obsidian's daily note format uses.
-std::string formatMoment(std::string_view format, int year, int month, int day, int weekday);
 
 } // namespace carnet

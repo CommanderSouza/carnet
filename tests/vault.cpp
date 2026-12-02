@@ -48,10 +48,6 @@ int main() {
   vault.setBookmarked("b note.md", false);
   check(!vault.bookmarked("b note.md") && vault.bookmarked("Address.md"), "remove bookmark only");
 
-  check(formatMoment("YYYY-MM-DD dddd [week]", 2026, 12, 1, 2) == "2026-12-01 Tuesday week", "moment format");
-  vault.write(".obsidian/daily-notes.json", R"({"folder":"Daily/","format":"YYYY"})");
-  const auto daily = vault.dailyNote();
-  check(daily.starts_with("Daily/") && vault.exists(daily), "daily note");
 
   const auto before = vault.fingerprint();
   vault.write("Address.md", "home, changed");

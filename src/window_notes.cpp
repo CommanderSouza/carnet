@@ -430,17 +430,6 @@ void Window::newNote(std::string folder) {
   openDialog(Dialog::NewNote, std::move(folder));
 }
 
-void Window::openDaily() {
-  try {
-    const auto path = m_vault->dailyNote();
-    m_vault->scan();
-    m_fingerprint = m_vault->fingerprint();
-    open(path);
-  } catch (const std::exception& error) {
-    showNotice(error.what(), true);
-  }
-}
-
 void Window::rebuildReader() {
   auto& content = *m_reader->content();
   while (!content.children().empty()) {

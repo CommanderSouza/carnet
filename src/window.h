@@ -179,7 +179,6 @@ private:
   void saveNow();
   Note& note(const std::string& path);
   void newNote(std::string folder = {});
-  void openDaily();
   Tab& tab() { return m_tabs[m_selected]; }
 
   // window_dialogs.cpp

@@ -258,7 +258,6 @@ void Window::buildHeader() {
                               [this] { openDialog(Dialog::Switcher); }));
   ribbon->addChild(iconButton(nullptr, "affiliate", "Graph view", [this] { openGraph(); }));
   ribbon->addChild(iconButton(nullptr, "layout-grid", "Cards View", [this] { openCards(); }));
-  ribbon->addChild(iconButton(nullptr, "calendar", "Today's daily note", [this] { openDaily(); }));
   ribbon->addChild(iconButton(nullptr, "command", "Command palette (Ctrl+P)",
                               [this] { openDialog(Dialog::Commands); }));
   m_root->addChild(std::move(ribbon));
@@ -307,7 +306,6 @@ void Window::buildMain() {
       {.out = &m_welcome, .align = FlexAlign::Start, .gap = Style::spaceSm, .visible = false},
       action("New note", "file-plus", "Ctrl+N", [this] { newNote(); }),
       action("Go to file", "search", "Ctrl+O", [this] { openDialog(Dialog::Switcher); }),
-      action("Today's daily note", "calendar", "", [this] { openDaily(); }),
       action("Close tab", "x", "Ctrl+W", [this] { DeferredCall::callLater([this] { closeTab(m_selected); }); })));
 
   auto nav = ui::row({.out = &m_nav, .align = FlexAlign::Center, .gap = Style::spaceXs,

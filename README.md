@@ -18,14 +18,13 @@ the same vault works in Obsidian on a phone and in Carnet here:
   Obsidian's (exact path first, then by note name). Following a link to a missing note
   creates it.
 - Bookmarks are read from and written to `.obsidian/bookmarks.json`, groups included.
-- Daily notes follow `.obsidian/daily-notes.json` (folder, Moment.js format, template).
 - Deleted notes go to the vault's `.trash` folder, as with Obsidian's own trash.
 - Carnet's own state (open tabs, sidebar) lives in `~/.local/state/carnet/settings.json`,
   never inside the vault.
 
 ## The window
 
-- **Ribbon** (far left): quick switcher, graph view, cards, today's daily note, command palette.
+- **Ribbon** (far left): quick switcher, graph view, cards, command palette.
 - **Sidebar**: Files, Search and Bookmarks, chosen at its top; the vault switcher at the bottom
   left lists your vaults with where they live, opens any folder as a vault, and **Manage
   vaults…** removes vaults from the list (their files stay).

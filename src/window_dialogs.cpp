@@ -74,7 +74,6 @@ std::vector<Window::Command> Window::commands() {
   return {
       {"New note", "file-plus", "Ctrl+N", [this] { newNote(); }},
       {"Open quick switcher", "files", "Ctrl+O", [this] { DeferredCall::callLater([this] { openDialog(Dialog::Switcher); }); }},
-      {"Open today's daily note", "calendar", "", [this] { openDaily(); }},
       {"Open graph view", "affiliate", "", [this] { openGraph(); }},
       {"Open Cards View", "layout-grid", "", [this] { openCards(); }},
       {"Toggle right sidebar", "layout-sidebar-right", "", [this] { setRightBar(!m_rightOpen); }},
