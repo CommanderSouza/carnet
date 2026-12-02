@@ -24,7 +24,7 @@ the same vault works in Obsidian on a phone and in Carnet here:
 
 ## The window
 
-- **Ribbon** (far left): quick switcher, graph view, cards, command palette.
+- **Ribbon** (far left): new note, new folder, collapse all; then quick switcher, graph view, cards, command palette.
 - **Sidebar**: Files, Search and Bookmarks, chosen at its top; the vault switcher at the bottom
   left lists your vaults with where they live, opens any folder as a vault, and **Manage
   vaults…** removes vaults from the list (their files stay). Drag a note, file or folder onto a

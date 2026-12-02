@@ -65,25 +65,6 @@ void Window::buildSidebar() {
   sidebar->setFill(clearColorSpec());
   sidebar->setClipChildren(true); // it slides open and closed
 
-  auto tools = ui::row({.out = &m_fileTools, .align = FlexAlign::Center, .justify = FlexJustify::Center,
-                        .gap = Style::spaceXs});
-  const auto tool = [](const char* glyph, const char* tip, std::function<void()> click) {
-    return ui::button({.glyph = glyph, .glyphSize = Style::baseGlyphSize, .controlHeight = Style::controlHeightSm,
-                       .variant = ButtonVariant::Ghost, .tooltip = tip, .minWidth = Style::controlHeightSm,
-                       .onClick = std::move(click)});
-  };
-  tools->addChild(tool("file-plus", "New note (Ctrl+N)", [this] { newNote(); }));
-  tools->addChild(tool("folder-plus", "New folder", [this] { openDialog(Dialog::NewFolder); }));
-  tools->addChild(tool("fold", "Collapse all", [this] {
-    for (const auto& entry : m_vault->entries()) {
-      if (entry.folder) {
-        m_collapsed.insert(entry.path);
-      }
-    }
-    saveSettings();
-    DeferredCall::callLater([this] { refreshTree(); });
-  }));
-  sidebar->addChild(std::move(tools));
 
   for (ScrollView** list : {&m_tree, &m_searchResults, &m_bookmarkList}) {
     auto view = std::make_unique<ScrollView>();
@@ -141,7 +122,6 @@ void Window::buildSidebar() {
 
 void Window::setPanel(Panel panel) {
   m_panel = panel;
-  m_fileTools->setVisible(panel == Panel::Files);
   m_tree->setVisible(panel == Panel::Files);
   m_searchInput->setVisible(panel == Panel::Search);
   m_searchResults->setVisible(panel == Panel::Search);

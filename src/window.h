@@ -323,7 +323,6 @@ private:
   Flex* m_ribbon = nullptr;
   // Sidebar
   Box* m_sidebar = nullptr;
-  Flex* m_fileTools = nullptr;
   ScrollView* m_tree = nullptr;
   Input* m_searchInput = nullptr;
   ScrollView* m_searchResults = nullptr;

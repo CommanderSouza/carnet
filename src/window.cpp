@@ -254,6 +254,19 @@ void Window::buildHeader() {
   // The ribbon: one click to the things used most, like Obsidian's left bar.
   auto ribbon = ui::column({.out = &m_ribbon, .align = FlexAlign::Center, .gap = Style::spaceXs,
                             .paddingV = Style::spaceSm, .fill = clearColorSpec()});
+  // First the file actions, then the views.
+  ribbon->addChild(iconButton(nullptr, "file-plus", "New note (Ctrl+N)", [this] { newNote(); }));
+  ribbon->addChild(iconButton(nullptr, "folder-plus", "New folder", [this] { openDialog(Dialog::NewFolder); }));
+  ribbon->addChild(iconButton(nullptr, "fold", "Collapse all folders", [this] {
+    for (const auto& entry : m_vault->entries()) {
+      if (entry.folder) {
+        m_collapsed.insert(entry.path);
+      }
+    }
+    saveSettings();
+    DeferredCall::callLater([this] { refreshTree(); });
+  }));
+  ribbon->addChild(ui::box({.fill = colorSpecFromRole(ColorRole::OnSurface, 0.12F), .width = 20.0F, .height = 1.0F}));
   ribbon->addChild(iconButton(nullptr, "files", "Quick switcher (Ctrl+O)",
                               [this] { openDialog(Dialog::Switcher); }));
   ribbon->addChild(iconButton(nullptr, "affiliate", "Graph view", [this] { openGraph(); }));
@@ -386,10 +399,11 @@ void Window::prepareFrame() {
       const float side = fullSide; // inner layout at full width
       (void)sideBefore;
     const float footer = 46.0F;
-    place(renderer, *m_fileTools, 0, 0, side, tools);
+    // Files and bookmarks start at the top; the file actions live in the ribbon.
+    const float listTop = Style::spaceXs;
     for (ScrollView* list : {m_tree, m_bookmarkList}) {
-      place(renderer, *list, 0, tools, sideBefore, std::max(1.0F, h - tools - footer));
-      list->setFrameSize(sideBefore, std::max(1.0F, h - tools - footer));
+      place(renderer, *list, 0, listTop, sideBefore, std::max(1.0F, h - listTop - footer));
+      list->setFrameSize(sideBefore, std::max(1.0F, h - listTop - footer));
     }
     place(renderer, *m_searchInput, pad, (tools - button) / 2 + 2.0F, side - 2 * pad, button);
     place(renderer, *m_searchResults, 0, tools, sideBefore, std::max(1.0F, h - tools - footer));
