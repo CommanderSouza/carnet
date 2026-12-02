@@ -5,6 +5,8 @@ working on the same vaults. A *carnet* is a notebook. The icon is a gold noteboo
 bookmark on an indigo disc, alongside Lucarne, Lueur, Veilleuse, Rossignol, Clarté, Cadastre,
 Vigie, Sillage, Diapason, Gigogne and Luciole.
 
+![Carnet](docs/screenshot.png)
+
 It uses the pinned Noctalia UI toolkit from Luciole (with Lucarne's editor patches), without
 GTK or Qt. It appears as **Notes** in launchers; its app ID is `local.carnet.Notes`.
 
