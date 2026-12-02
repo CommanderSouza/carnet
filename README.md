@@ -27,20 +27,23 @@ the same vault works in Obsidian on a phone and in Carnet here:
 - **Ribbon** (far left): quick switcher, graph view, cards, command palette.
 - **Sidebar**: Files, Search and Bookmarks, chosen at its top; the vault switcher at the bottom
   left lists your vaults with where they live, opens any folder as a vault, and **Manage
-  vaults…** removes vaults from the list (their files stay).
+  vaults…** removes vaults from the list (their files stay). Drag a note, file or folder onto a
+  folder in the tree to move it there, or onto empty space to move it to the top level.
 - **Tabs** in the header, one note each, with back and forward history; the menu at their right
   end lists open tabs, closes them all or bookmarks them.
 - **Right sidebar** (toggle at the top right): backlinks and unlinked mentions, outgoing links,
   all tags with counts, all properties, and the note's outline (click a heading to jump to it).
 - **Graph view** (ribbon or command palette): every note and the links between them. Drag to
-  pan, scroll to zoom, hover to light a note's neighbours, click to open it.
+  pan, scroll to zoom, hover to light a note's neighbours, click to open it. The folder button at
+  the top left shows only one folder's notes.
 - **Edit / Reading** toggle (Ctrl+E): the editor shows the Markdown with colours; reading view
   renders headings, lists, clickable tasks, callouts, quotes, tables, code, properties and
   links.
 - **Cards View** (ribbon or command palette): every note as a card with its title and first lines,
   like Google Keep, in as many columns as fit. Bookmarked notes sit in their own section on
-  top, the rest follow from the most recently changed. Filter at the top; click a card to open
-  it, right-click for the note menu.
+  top, the rest follow from the most recently changed. A folder button and a text filter at the
+  top; click a card to open it, right-click for the note menu. Both views remember their folder
+  for each vault.
 - **Right-click in the editor**: add a link or an external link; Format (bold, italic,
   strikethrough, highlight, code, math, comment, clear); Paragraph (bullet, numbered and task
   lists, headings 1–6, body, quote); Insert (footnote, table, callout, rule, code and math

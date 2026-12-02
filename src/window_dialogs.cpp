@@ -467,32 +467,8 @@ void Window::confirmDialog() {
     const auto from = m_dialogPath;
     try {
       const auto to = m_vault->rename(from, name);
-      // Keep open tabs, history and the cache pointing at the new name.
-      if (auto it = m_notes.find(from); it != m_notes.end()) {
-        auto state = std::move(it->second);
-        m_notes.erase(it);
-        m_notes[to] = std::move(state);
-      }
-      for (auto& open : m_tabs) {
-        if (open.path == from) {
-          open.path = to;
-        } else if (open.path.starts_with(from + "/")) {
-          open.path = to + open.path.substr(from.size());
-        }
-      }
-      if (m_vault->bookmarked(from)) {
-        m_vault->setBookmarked(from, false);
-        m_vault->setBookmarked(to, true);
-      }
-      m_vault->scan();
-      m_fingerprint = m_vault->fingerprint();
-      m_shownPath.clear();
       closeDialog();
-      refreshTree();
-      refreshBookmarks();
-      rebuildTabs();
-      showCurrent();
-      saveSettings();
+      moved(from, to);
     } catch (const std::exception& error) {
       m_dialogText->setText(error.what());
       m_dialogText->setVisible(true);

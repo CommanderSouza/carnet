@@ -62,6 +62,9 @@ public:
   std::string createFolder(std::string_view parent, std::string_view base = "Untitled") const;
   // Renames a note or folder in place; returns the new path. Throws if the name is taken.
   std::string rename(std::string_view path, std::string_view newName) const;
+  // Moves a note, file or folder into `folder` ("" for the top level), keeping its name; returns
+  // the new path. Throws if the name is taken there or a folder would go inside itself.
+  std::string move(std::string_view path, std::string_view folder) const;
   // Moves to the vault's .trash folder, like Obsidian's "Move to Obsidian trash".
   void trash(std::string_view path) const;
 

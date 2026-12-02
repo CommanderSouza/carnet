@@ -24,7 +24,15 @@ enum MenuId {
   OpenFolderVault = 50,
   ManageVaults,
   VaultBase = 100,
+  FolderAll = 200,
+  FolderBase = 201,
 };
+
+// "ToDo Lists" for "ToDo Lists/Shop.md"; "" at the top level.
+std::string parentOf(const std::string& path) {
+  const auto slash = path.rfind('/');
+  return slash == std::string::npos ? std::string{} : path.substr(0, slash);
+}
 
 void clear(ScrollView& list) {
   auto& content = *list.content();
@@ -115,6 +123,19 @@ void Window::buildSidebar() {
                                 .onClick = [this] { openDialog(Dialog::Shortcuts); }}));
   m_root->addChild(std::move(sidebar));
   m_root->addChild(ui::box({.out = &m_divider, .fill = clearColorSpec(), .visible = false})); // no line by the ribbon
+  // What is being dragged, and where it would go, beside the pointer.
+  auto ghost = ui::row({.out = &m_dragGhost, .align = FlexAlign::Center, .gap = Style::spaceXs,
+                        .padding = Style::spaceSm, .fill = colorSpecFromRole(ColorRole::SurfaceContainerHigh),
+                        .styleRadius = Style::radiusMd});
+  m_dragGhost->setBorder(colorSpecFromRole(ColorRole::Primary, 0.5F), 1.0F);
+  ghost->addChild(ui::glyph({.glyph = "arrow-right", .glyphSize = Style::baseGlyphSize - 2.0F,
+                             .color = colorSpecFromRole(ColorRole::Primary)}));
+  ghost->addChild(ui::label({.out = &m_dragLabel, .text = "", .fontSize = Style::fontSizeBody,
+                             .color = colorSpecFromRole(ColorRole::OnSurface), .maxLines = 1}));
+  ghost->setHitTestVisible(false);
+  ghost->setVisible(false);
+  ghost->setZIndex(9);
+  m_root->addChild(std::move(ghost));
   setPanel(m_panel);
 }
 
@@ -137,10 +158,11 @@ void Window::setPanel(Panel panel) {
 }
 
 void Window::refreshTree() {
-  if (!m_vault) {
+  if (!m_vault || m_dragging) {
     return;
   }
   clear(*m_tree);
+  m_treeRows.clear();
   const auto current = m_tabs.empty() ? std::string{} : tab().path;
   std::string hiddenUnder; // a collapsed folder: skip everything inside it
   for (const auto& entry : m_vault->entries()) {
@@ -161,6 +183,9 @@ void Window::refreshTree() {
       }
       auto folderRow = listRow(entry.name, collapsed ? "chevron-right" : "chevron-down", indent, false,
                                [this, path] {
+                                 if (std::exchange(m_dragSuppress, false)) {
+                                   return;
+                                 }
                                  if (!m_collapsed.erase(path)) {
                                    m_collapsed.insert(path);
                                  }
@@ -181,11 +206,16 @@ void Window::refreshTree() {
         }
       }
       folderRow->insertChildAt(at, std::move(icon));
+      wireDrag(*folderRow, path);
+      m_treeRows.push_back({folderRow.get(), path, path, true});
       m_tree->content()->addChild(std::move(folderRow));
       continue;
     }
     auto button = listRow(entry.name, nullptr, indent, path == current,
                       [this, path, kind = entry.kind] {
+                        if (std::exchange(m_dragSuppress, false)) {
+                          return;
+                        }
                         if (kind.empty()) {
                           DeferredCall::callLater([this, path] { open(path); });
                         } else if (kind == "canvas" || kind == "base") {
@@ -204,6 +234,8 @@ void Window::refreshTree() {
       std::ranges::transform(upper, upper.begin(), [](unsigned char c) { return std::toupper(c); });
       button->setBadge(upper);
     }
+    wireDrag(*button, path);
+    m_treeRows.push_back({button.get(), path, parentOf(path), false});
     m_tree->content()->addChild(std::move(button));
   }
   // Right-clicking empty space offers new notes and folders at the top level.
@@ -388,10 +420,43 @@ void Window::openMenu(Menu menu, std::string path, float x, float y) {
     });
     break;
   }
+  case Menu::Folders: {
+    // Every folder, or the whole vault; `path` says which view asks.
+    const bool graph = path == "graph";
+    const auto& chosen = graph ? m_graphFolder : m_cardsFolder;
+    std::vector<std::string> folders;
+    for (const auto& entry : m_vault->entries()) {
+      if (entry.folder && folders.size() < 60) {
+        folders.push_back(entry.path);
+      }
+    }
+    entries.push_back({.id = FolderAll, .label = "All folders", .radio = true, .toggleState = chosen.empty() ? 1 : 0,
+                       .glyph = "folder-open"});
+    if (!folders.empty()) {
+      entries.push_back({.label = "", .separator = true});
+    }
+    for (std::size_t i = 0; i < folders.size(); ++i) {
+      entries.push_back({.id = FolderBase + static_cast<int>(i), .label = vaultName(folders[i]), .radio = true,
+                         .toggleState = folders[i] == chosen ? 1 : 0, .glyph = "folder",
+                         .shortcut = parentOf(folders[i])});
+    }
+    m_menu->setOnActivate([this, graph, folders](const ContextMenuControlEntry& entry) {
+      const int id = entry.id;
+      closeMenu();
+      std::string folder;
+      if (id >= FolderBase && static_cast<std::size_t>(id - FolderBase) < folders.size()) {
+        folder = folders[static_cast<std::size_t>(id - FolderBase)];
+      } else if (id != FolderAll) {
+        return;
+      }
+      DeferredCall::callLater([this, graph, folder] { setViewFolder(graph, folder); });
+    });
+    break;
+  }
   case Menu::None:
   case Menu::Editor: return;
   }
-  if (menu != Menu::Vault && menu != Menu::Tabs) {
+  if (menu != Menu::Vault && menu != Menu::Tabs && menu != Menu::Folders) {
     m_menu->setOnActivate([this, path](const ContextMenuControlEntry& entry) {
       const int id = entry.id;
       closeMenu();
@@ -426,6 +491,187 @@ void Window::openMenu(Menu menu, std::string path, float x, float y) {
   m_menuFrame->setVisible(true);
   fadeIn(*m_menuFrame);
   m_surface.requestLayout();
+}
+
+void Window::setViewFolder(bool graph, std::string folder) {
+  (graph ? m_graphFolder : m_cardsFolder) = std::move(folder);
+  checkViewFolders();
+  saveSettings();
+  if (graph) {
+    m_graphPanX = 0.0F;
+    m_graphPanY = 0.0F;
+    if (!m_tabs.empty() && tab().path == graphTab) {
+      rebuildGraph();
+    }
+  } else {
+    rebuildCards();
+  }
+}
+
+void Window::checkViewFolders() {
+  // A filter on a folder that is gone shows the whole vault again.
+  for (auto* folder : {&m_cardsFolder, &m_graphFolder}) {
+    if (!folder->empty() && m_vault
+        && !std::ranges::any_of(m_vault->entries(), [folder](const Entry& entry) {
+             return entry.folder && entry.path == *folder;
+           })) {
+      folder->clear();
+    }
+  }
+  if (m_cardsFolderButton) {
+    m_cardsFolderButton->setText(m_cardsFolder.empty() ? "All folders" : vaultName(m_cardsFolder));
+  }
+  if (m_graphFolderButton) {
+    m_graphFolderButton->setText(m_graphFolder.empty() ? "All folders" : vaultName(m_graphFolder));
+  }
+  m_surface.requestLayout();
+}
+
+void Window::wireDrag(Button& row, const std::string& path) {
+  row.setOnPress([this, path](float, float, bool pressed) {
+    if (pressed) {
+      m_dragSuppress = false;
+      m_dragPath = path;
+      m_dragging = false;
+      m_dragStartX = m_pointerX;
+      m_dragStartY = m_pointerY;
+    } else {
+      finishDrag();
+    }
+  });
+  // The pressed row keeps getting motion while the pointer is elsewhere.
+  row.setOnPointerMotion([this](float, float) {
+    if (m_dragPath.empty()) {
+      return;
+    }
+    if (!m_dragging && std::hypot(m_pointerX - m_dragStartX, m_pointerY - m_dragStartY) > 6.0F) {
+      m_dragging = true;
+      m_dragGhost->setVisible(true);
+    }
+    if (m_dragging) {
+      updateDrop();
+    }
+  });
+}
+
+void Window::updateDrop() {
+  std::optional<std::string> target;
+  float tx = 0.0F;
+  float ty = 0.0F;
+  Node::absolutePosition(m_tree, tx, ty);
+  if (m_tree->visible() && m_pointerX >= tx && m_pointerX < tx + m_tree->width() && m_pointerY >= ty
+      && m_pointerY < ty + m_tree->height()) {
+    target = std::string{}; // empty space: the top level
+    for (const auto& row : m_treeRows) {
+      float x = 0.0F;
+      float y = 0.0F;
+      Node::absolutePosition(row.button, x, y);
+      if (m_pointerX >= x && m_pointerX < x + row.button->width() && m_pointerY >= y
+          && m_pointerY < y + row.button->height()) {
+        target = row.target;
+        break;
+      }
+    }
+  }
+  // Where it already is, or a folder into itself: nowhere to go.
+  if (target && (*target == parentOf(m_dragPath) || *target == m_dragPath || target->starts_with(m_dragPath + "/"))) {
+    target.reset();
+  }
+  m_dropTarget = target;
+  const auto current = m_tabs.empty() ? std::string{} : tab().path;
+  for (const auto& row : m_treeRows) {
+    styleRow(*row.button, row.folder ? (target && row.path == *target) : row.path == current);
+  }
+  const auto name = m_dragPath.ends_with(".md") ? noteName(m_dragPath) : vaultName(m_dragPath);
+  m_dragLabel->setText(!target          ? name
+                       : target->empty() ? std::format("{}  →  {}", name, m_vault->name())
+                                         : std::format("{}  →  {}", name, vaultName(*target)));
+  m_dragGhost->setOpacity(target ? 1.0F : 0.6F);
+  m_surface.requestLayout();
+}
+
+void Window::finishDrag() {
+  if (!m_dragging) {
+    m_dragPath.clear();
+    return;
+  }
+  m_dragging = false;
+  m_dragSuppress = true;
+  m_dragGhost->setVisible(false);
+  const auto from = std::exchange(m_dragPath, {});
+  const auto target = std::exchange(m_dropTarget, std::nullopt);
+  DeferredCall::callLater([this, from, target] {
+    if (target) {
+      moveItem(from, *target);
+    } else {
+      refreshTree();
+    }
+  });
+}
+
+void Window::moveItem(const std::string& from, const std::string& folder) {
+  saveNow();
+  try {
+    const auto to = m_vault->move(from, folder);
+    if (!folder.empty()) {
+      m_collapsed.erase(folder); // show where it went
+    }
+    moved(from, to);
+    showNotice(std::format("Moved to {}.", folder.empty() ? m_vault->name() : folder));
+  } catch (const std::exception& error) {
+    showNotice(error.what(), true);
+    refreshTree();
+  }
+}
+
+void Window::moved(const std::string& from, const std::string& to) {
+  const auto follow = [&from, &to](std::string& path) {
+    if (path == from) {
+      path = to;
+    } else if (path.starts_with(from + "/")) {
+      path = to + path.substr(from.size());
+    }
+  };
+  std::map<std::string, Note> notes;
+  for (auto& [path, state] : m_notes) {
+    auto key = path;
+    follow(key);
+    notes[key] = std::move(state);
+  }
+  m_notes = std::move(notes);
+  for (auto& open : m_tabs) {
+    follow(open.path);
+    for (auto& item : open.back) {
+      follow(item);
+    }
+    for (auto& item : open.forward) {
+      follow(item);
+    }
+  }
+  std::set<std::string> collapsed;
+  for (auto folder : m_collapsed) {
+    follow(folder);
+    collapsed.insert(folder);
+  }
+  m_collapsed = std::move(collapsed);
+  follow(m_cardsFolder);
+  follow(m_graphFolder);
+  try {
+    if (m_vault->bookmarked(from)) {
+      m_vault->setBookmarked(from, false);
+      m_vault->setBookmarked(to, true);
+    }
+  } catch (const std::exception&) {
+  }
+  m_vault->scan();
+  m_fingerprint = m_vault->fingerprint();
+  m_shownPath.clear();
+  checkViewFolders();
+  refreshTree();
+  refreshBookmarks();
+  rebuildTabs();
+  showCurrent();
+  saveSettings();
 }
 
 void Window::closeMenu() {

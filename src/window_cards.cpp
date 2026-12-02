@@ -99,6 +99,15 @@ void Window::buildCards() {
   layer->setFill(clearColorSpec());
   layer->setClipChildren(true);
   layer->setVisible(false);
+  layer->addChild(ui::button({.out = &m_cardsFolderButton, .text = "All folders", .glyph = "folder",
+                              .fontSize = Style::fontSizeBody, .glyphSize = Style::baseGlyphSize - 2.0F,
+                              .controlHeight = Style::controlHeightSm, .variant = ButtonVariant::Ghost,
+                              .tooltip = "Show the notes of one folder", .onClick = [this] {
+                                float x = 0.0F;
+                                float y = 0.0F;
+                                Node::absolutePosition(m_cardsFolderButton, x, y);
+                                openMenu(Menu::Folders, "cards", x, y + m_cardsFolderButton->height());
+                              }}));
   layer->addChild(ui::input({.out = &m_cardsFilter, .placeholder = "Filter notes…", .fontSize = Style::fontSizeBody,
                              .controlHeight = Style::controlHeightSm, .clearButtonEnabled = true}));
   m_cardsFilter->setOnChange([this](const std::string&) {
@@ -140,6 +149,8 @@ void Window::rebuildCards() {
     m_surface.requestLayout();
     return;
   }
+  checkViewFolders();
+  const auto inside = m_cardsFolder.empty() ? std::string{} : m_cardsFolder + "/";
   // Every note, most recently changed first, filtered by name or text.
   struct Card {
     std::string path;
@@ -149,7 +160,7 @@ void Window::rebuildCards() {
   const auto needle = folded(m_cardsFilter->value());
   std::vector<Card> cards;
   for (const auto& entry : m_vault->entries()) {
-    if (entry.folder || !entry.kind.empty()) {
+    if (entry.folder || !entry.kind.empty() || !entry.path.starts_with(inside)) {
       continue;
     }
     Card card{entry.path, {}, m_vault->modified(entry.path)};
@@ -260,7 +271,9 @@ void Window::rebuildCards() {
   section("Bookmarked", pinned, true);
   section("Others", others, !pinned.empty());
   if (cards.empty()) {
-    content.addChild(ui::label({.text = needle.empty() ? "This vault has no notes yet." : "No notes match.",
+    content.addChild(ui::label({.text = !needle.empty()        ? "No notes match."
+                                        : !inside.empty() ? "This folder has no notes."
+                                                          : "This vault has no notes yet.",
                                 .fontSize = Style::fontSizeBody,
                                 .color = colorSpecFromRole(ColorRole::OnSurfaceVariant)}));
   }
@@ -269,9 +282,15 @@ void Window::rebuildCards() {
 
 void Window::layoutCards(Renderer& renderer, float x, float y, float width, float height) {
   m_cardsLayer->arrange(renderer, {x, y, width, height});
-  const float filterWidth = std::min(480.0F, width - 2 * Style::spaceLg);
+  // The folder button and the filter box, centred together.
+  const auto folderSize = m_cardsFolderButton->measure(renderer, {});
+  const float folderWidth = std::min(folderSize.width, std::max(80.0F, width * 0.3F));
+  const float filterWidth = std::max(80.0F, std::min(480.0F, width - 2 * Style::spaceLg - folderWidth - Style::spaceSm));
   const float filterTop = Style::spaceMd;
-  m_cardsFilter->arrange(renderer, {(width - filterWidth) / 2, filterTop, filterWidth, Style::controlHeightSm});
+  const float rowLeft = std::max(Style::spaceLg, (width - folderWidth - Style::spaceSm - filterWidth) / 2);
+  m_cardsFolderButton->arrange(renderer, {rowLeft, filterTop, folderWidth, Style::controlHeightSm});
+  m_cardsFilter->arrange(renderer, {rowLeft + folderWidth + Style::spaceSm, filterTop, filterWidth,
+                                    Style::controlHeightSm});
   const float top = filterTop + Style::controlHeightSm + Style::spaceMd;
   m_cardsScroll->arrange(renderer, {0, top, width, std::max(1.0F, height - top)});
   m_cardsScroll->setFrameSize(width, std::max(1.0F, height - top));

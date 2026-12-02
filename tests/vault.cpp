@@ -36,6 +36,27 @@ int main() {
   const auto created = vault.createNote("", "Untitled");
   check(created == "Untitled.md" && vault.createNote("", "Untitled") == "Untitled 1.md", "unique names");
   check(vault.rename("Untitled.md", "Renamed") == "Renamed.md" && vault.exists("Renamed.md"), "rename");
+  check(vault.move("Renamed.md", "Network") == "Network/Renamed.md" && vault.exists("Network/Renamed.md")
+            && !vault.exists("Renamed.md"), "move into a folder");
+  check(vault.move("Network/Renamed.md", "") == "Renamed.md" && vault.exists("Renamed.md"), "move to the top level");
+  vault.write("Network/Inner/x.md", "x");
+  bool refused = false;
+  try {
+    vault.move("Network", "Network/Inner");
+  } catch (const std::exception&) {
+    refused = true;
+  }
+  check(refused && vault.exists("Network/Inner/x.md"), "a folder cannot go inside itself");
+  vault.write("Network/Renamed.md", "clash");
+  refused = false;
+  try {
+    vault.move("Renamed.md", "Network");
+  } catch (const std::exception&) {
+    refused = true;
+  }
+  check(refused && vault.read("Network/Renamed.md") == "clash", "move refuses a taken name");
+  vault.trash("Network/Renamed.md");
+  vault.trash("Network/Inner");
   vault.trash("Renamed.md");
   check(!vault.exists("Renamed.md") && vault.exists(".trash/Renamed.md"), "trash");
 

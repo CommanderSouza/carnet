@@ -73,7 +73,7 @@ private:
   enum class Panel { Files, Search, Bookmarks };
   enum class Mode { Edit, Read };
   enum class Dialog { None, Switcher, Commands, NewNote, Rename, NewFolder, Delete, Shortcuts, Settings, FontPicker, Vaults };
-  enum class Menu { None, Note, Tree, Vault, Tabs, Editor };
+  enum class Menu { None, Note, Tree, Vault, Tabs, Editor, Folders };
   enum class RightPanel { Backlinks, Outgoing, Tags, Properties, Outline };
   struct GraphNode {
     std::string path;
@@ -130,6 +130,16 @@ private:
   void refreshBookmarks();
   void openMenu(Menu menu, std::string path, float x, float y);
   void closeMenu();
+  // The folder filter of the graph and Cards View ("" shows the whole vault), kept per vault.
+  void setViewFolder(bool graph, std::string folder);
+  void checkViewFolders();
+  // Dragging tree rows onto folders moves them there.
+  void wireDrag(Button& row, const std::string& path);
+  void updateDrop();
+  void finishDrag();
+  void moveItem(const std::string& from, const std::string& folder);
+  // After a rename or move: tabs, cached notes, bookmarks, folds and filters follow the new path.
+  void moved(const std::string& from, const std::string& to);
 
   // window_panels.cpp: the right sidebar
   void buildRightBar();
@@ -264,6 +274,26 @@ private:
   std::vector<std::pair<Flex*, InputArea*>> m_cardAreas; // each card and the area that makes it clickable
   int m_cardColumns = 0;
   Timer m_cardsTimer;
+  std::string m_cardsFolder;
+  Button* m_cardsFolderButton = nullptr;
+  std::string m_graphFolder;
+  Button* m_graphFolderButton = nullptr;
+  // Tree drag and drop
+  struct TreeRow {
+    Button* button = nullptr;
+    std::string path;
+    std::string target; // the folder a drop on this row moves into
+    bool folder = false;
+  };
+  std::vector<TreeRow> m_treeRows;
+  std::string m_dragPath; // pressed row, until released
+  bool m_dragging = false;
+  bool m_dragSuppress = false; // the click that ends a drag does nothing
+  float m_dragStartX = 0.0F;
+  float m_dragStartY = 0.0F;
+  std::optional<std::string> m_dropTarget;
+  Flex* m_dragGhost = nullptr;
+  Label* m_dragLabel = nullptr;
   // Graph
   Box* m_graphLayer = nullptr;
   InputArea* m_graphInput = nullptr;

@@ -269,6 +269,28 @@ std::string Vault::rename(std::string_view path, std::string_view newName) const
   return relPath(m_root, to);
 }
 
+std::string Vault::move(std::string_view path, std::string_view folder) const {
+  const auto from = absolute(path);
+  const auto into = folder.empty() ? m_root : absolute(folder);
+  const std::string item(path);
+  const std::string target(folder);
+  if (!fs::is_directory(into)) {
+    throw std::runtime_error("That folder no longer exists.");
+  }
+  if (fs::is_directory(from) && (target == item || target.starts_with(item + "/"))) {
+    throw std::runtime_error("A folder cannot go inside itself.");
+  }
+  const auto to = into / from.filename();
+  if (to == from) {
+    return item;
+  }
+  if (fs::exists(to)) {
+    throw std::runtime_error("Something with that name is already in that folder.");
+  }
+  fs::rename(from, to);
+  return relPath(m_root, to);
+}
+
 void Vault::trash(std::string_view path) const {
   const auto from = absolute(path);
   const auto bin = m_root / ".trash";

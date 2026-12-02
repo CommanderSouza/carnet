@@ -472,6 +472,11 @@ void Window::prepareFrame() {
     place(renderer, *m_notice, left + (mainWidth - size.width) / 2, height - size.height - statusHeight - pad,
           size.width, size.height);
   }
+  if (m_dragGhost->visible()) {
+    const auto size = m_dragGhost->measure(renderer, {.maxWidth = 360.0F});
+    place(renderer, *m_dragGhost, std::min(m_pointerX + 14.0F, width - size.width - pad), m_pointerY + 10.0F,
+          size.width, size.height);
+  }
   if (m_menuFrame->visible()) {
     const float menuWidth = 250.0F;
     const float menuHeight = m_menu->preferredHeight();
@@ -702,6 +707,8 @@ void Window::openVault(const fs::path& root) {
   m_tabs.clear();
   m_selected = 0;
   m_shownPath.clear();
+  m_cardsFolder.clear();
+  m_graphFolder.clear();
   if (JsonParser* parser = json_parser_new(); json_parser_load_from_file(parser, settingsFile().c_str(), nullptr)) {
     JsonNode* node = json_parser_get_root(parser);
     JsonObject* object = node && JSON_NODE_HOLDS_OBJECT(node) ? json_node_get_object(node) : nullptr;
@@ -721,6 +728,8 @@ void Window::openVault(const fs::path& root) {
         }
       }
       m_selected = static_cast<std::size_t>(json_object_get_int_member_with_default(session, "selected", 0));
+      m_cardsFolder = json_object_get_string_member_with_default(session, "cardsFolder", "");
+      m_graphFolder = json_object_get_string_member_with_default(session, "graphFolder", "");
     }
     g_object_unref(parser);
   } else {
@@ -730,6 +739,7 @@ void Window::openVault(const fs::path& root) {
     m_tabs.push_back({});
   }
   m_selected = std::min(m_selected, m_tabs.size() - 1);
+  checkViewFolders();
   refreshTree();
   refreshBookmarks();
   refreshSearch();
@@ -880,6 +890,8 @@ void Window::saveSettings() const {
   }
   json_object_set_array_member(session, "tabs", tabs);
   json_object_set_int_member(session, "selected", static_cast<gint64>(m_selected));
+  json_object_set_string_member(session, "cardsFolder", m_cardsFolder.c_str());
+  json_object_set_string_member(session, "graphFolder", m_graphFolder.c_str());
   json_object_set_object_member(sessions, m_vault->root().c_str(), session);
 
   JsonObject* object = json_object_new();

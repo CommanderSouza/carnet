@@ -82,6 +82,17 @@ void Window::buildGraph() {
         m_surface.requestLayout();
       },
   }));
+  // Above the dots, top left: which folder the graph shows.
+  layer->addChild(ui::button({.out = &m_graphFolderButton, .text = "All folders", .glyph = "folder",
+                              .fontSize = Style::fontSizeBody, .glyphSize = Style::baseGlyphSize - 2.0F,
+                              .controlHeight = Style::controlHeightSm, .variant = ButtonVariant::Ghost,
+                              .tooltip = "Show the notes of one folder", .onClick = [this] {
+                                float x = 0.0F;
+                                float y = 0.0F;
+                                Node::absolutePosition(m_graphFolderButton, x, y);
+                                openMenu(Menu::Folders, "graph", x, y + m_graphFolderButton->height());
+                              }}));
+  m_graphFolderButton->setZIndex(3);
   m_root->addChild(std::move(layer));
 }
 
@@ -117,8 +128,10 @@ void Window::rebuildGraph() {
   std::mt19937 random(42); // the same start every time, so the graph keeps its shape
   std::uniform_real_distribution<float> spread(-200.0F, 200.0F);
   std::map<std::string, int> index;
+  checkViewFolders();
+  const auto inside = m_graphFolder.empty() ? std::string{} : m_graphFolder + "/";
   for (const auto& entry : m_vault->entries()) {
-    if (!entry.folder && entry.kind.empty()) {
+    if (!entry.folder && entry.kind.empty() && entry.path.starts_with(inside)) {
       index[entry.path] = static_cast<int>(m_graphNodes.size());
       m_graphNodes.push_back({.path = entry.path, .x = spread(random), .y = spread(random)});
     }
@@ -248,6 +261,10 @@ void Window::layoutGraph(Renderer& renderer, float x, float y, float width, floa
   m_graphH = height;
   m_graphLayer->arrange(renderer, {x, y, width, height});
   m_graphInput->arrange(renderer, {0, 0, width, height});
+  const auto folderSize = m_graphFolderButton->measure(renderer, {});
+  m_graphFolderButton->arrange(renderer, {Style::spaceMd, Style::spaceMd,
+                                          std::min(folderSize.width, std::max(80.0F, width * 0.4F)),
+                                          Style::controlHeightSm});
   const auto screen = [&](const GraphNode& node) {
     return std::pair{width / 2 + (node.x + m_graphPanX) * m_graphZoom, height / 2 + (node.y + m_graphPanY) * m_graphZoom};
   };
