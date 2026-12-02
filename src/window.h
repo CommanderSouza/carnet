@@ -214,8 +214,15 @@ private:
   Panel m_panel = Panel::Files;
   bool m_sidebarOpen = true;
   float m_sidebarProgress = 1.0F; // animated width share of the sidebar
-  float sidebarWidth = 240.0F;
+  float sidebarWidth = 240.0F;  // both sidebars: drag their inner edge to resize, like Luciole's Places
   float rightWidth = 270.0F;
+  InputArea* m_resizeHandles[2] = {}; // left, right
+  Box* m_resizeLines[2] = {};
+  int m_resizing = -1;
+  float m_resizePressX = 0.0F;
+  float m_resizeStartWidth = 0.0F;
+  void buildResizeHandles();
+  void resizeSidebar(int side, float width);
   float m_pointerX = 0.0F;
   float m_pointerY = 0.0F;
   // Settings
