@@ -148,9 +148,8 @@ void Window::refreshTree() {
       continue;
     }
     hiddenUnder.clear();
-    // Like Luciole's tree: an even step per level; a file lines up with its sibling folders' icons.
-    const float indent = static_cast<float>(entry.depth) * 14.0F;
-    const float chevronSlot = Style::baseGlyphSize - 2.0F + Style::spaceXs;
+    // A small even step per level; files start where their sibling folders' chevrons do.
+    const float indent = static_cast<float>(entry.depth) * 12.0F;
     const auto path = entry.path;
     const auto menu = [this, path](float x, float y) {
       DeferredCall::callLater([this, path, x, y] { openMenu(Menu::Tree, path, x, y); });
@@ -185,7 +184,7 @@ void Window::refreshTree() {
       m_tree->content()->addChild(std::move(folderRow));
       continue;
     }
-    auto button = listRow(entry.name, nullptr, indent + chevronSlot, path == current,
+    auto button = listRow(entry.name, nullptr, indent, path == current,
                       [this, path, kind = entry.kind] {
                         if (kind.empty()) {
                           DeferredCall::callLater([this, path] { open(path); });
