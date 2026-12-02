@@ -30,7 +30,7 @@ the same vault works in Obsidian on a phone and in Carnet here:
   vaults…** removes vaults from the list (their files stay). Drag a note, file or folder onto a
   folder in the tree to move it there, or onto empty space to move it to the top level.
 - **Tabs** in the header, one note each, with back and forward history; the menu at their right
-  end lists open tabs, closes them all or bookmarks them.
+  end lists open tabs, closes them all or bookmarks them. Middle-click a tab to close it.
 - **Right sidebar** (toggle at the top right): backlinks and unlinked mentions, outgoing links,
   all tags with counts, all properties, and the note's outline (click a heading to jump to it).
 - **Graph view** (ribbon or command palette): every note and the links between them. Drag to

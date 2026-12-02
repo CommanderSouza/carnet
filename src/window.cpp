@@ -555,6 +555,20 @@ void Window::pointer(const PointerEvent& event) {
   case PointerEvent::Type::Leave: m_input.pointerLeave(); break;
   case PointerEvent::Type::Motion: m_input.pointerMotion(x, y, event.serial); break;
   case PointerEvent::Type::Button:
+    // Middle click on a tab closes it, as in browsers.
+    if (event.button == BTN_MIDDLE && event.pressed && !m_shade->visible() && !m_menuFrame->visible()) {
+      const auto& chips = m_tabStrip->children();
+      for (std::size_t i = 0; i < chips.size() && i < m_tabs.size(); ++i) {
+        Node* chip = chips[i].get();
+        float cx = 0.0F;
+        float cy = 0.0F;
+        Node::absolutePosition(chip, cx, cy);
+        if (chip->visible() && x >= cx && x < cx + chip->width() && y >= cy && y < cy + chip->height()) {
+          DeferredCall::callLater([this, i] { closeTab(i); });
+          return;
+        }
+      }
+    }
     if (event.button == BTN_RIGHT && event.pressed && !m_shade->visible() && !m_menuFrame->visible()
         && m_editorLayer->visible() && m_editor->enabled()) {
       float ex = 0.0F;
