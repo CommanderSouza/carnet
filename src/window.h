@@ -179,7 +179,8 @@ private:
   void open(const std::string& path, bool inNewTab = false);
   void openLink(const md::Run& run);
   void goBack(bool forward);
-  void setMode(Mode mode);
+  // remember: a choice the user made (Ctrl+E, the mode button), kept for notes opened from views.
+  void setMode(Mode mode, bool remember = true);
   void showCurrent();
   void rebuildReader();
   void addBlock(Flex& parent, const md::Block& block);
@@ -217,6 +218,7 @@ private:
   std::map<std::string, Note> m_notes;
   std::vector<Tab> m_tabs;
   std::size_t m_selected = 0;
+  Mode m_noteMode = Mode::Edit; // the mode last chosen by the user, for notes opened from views
   std::string m_shownPath; // what the editor currently holds
   bool m_loading = false;  // setValue in progress: not a user edit
   std::set<std::string> m_collapsed;

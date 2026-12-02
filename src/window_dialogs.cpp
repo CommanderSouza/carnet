@@ -250,7 +250,7 @@ void Window::filterDialog() {
           m_fingerprint = m_vault->fingerprint();
           refreshTree();
           open(path);
-          setMode(Mode::Edit);
+          setMode(Mode::Edit, false);
         } catch (const std::exception& error) {
           showNotice(error.what(), true);
         }

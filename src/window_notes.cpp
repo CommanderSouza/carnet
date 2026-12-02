@@ -103,7 +103,7 @@ void Window::newTab(std::string path) {
   if (!m_tabs.empty() && tab().mode == Mode::Edit && !m_shownPath.empty()) {
     tab().scroll = m_editor->documentScroll();
   }
-  m_tabs.push_back({.path = std::move(path)});
+  m_tabs.push_back({.path = std::move(path), .mode = m_noteMode});
   m_selected = m_tabs.size() - 1;
   rebuildTabs();
   showCurrent();
@@ -198,6 +198,10 @@ void Window::open(const std::string& path, bool inNewTab) {
   if (!current.path.empty()) {
     current.back.push_back(current.path);
   }
+  if (current.path.empty() || specialTab(current.path)) {
+    // From Cards View, the graph or the welcome page: keep the mode the user last chose.
+    current.mode = m_noteMode;
+  }
   current.forward.clear();
   current.path = path;
   current.scroll = {};
@@ -239,7 +243,7 @@ void Window::openLink(const md::Run& run) {
       m_fingerprint = m_vault->fingerprint();
       refreshTree();
       open(created);
-      setMode(Mode::Edit);
+      setMode(Mode::Edit, false); // a new note is for writing, without changing the user's choice
     } catch (const std::exception& error) {
       showNotice(error.what(), true);
     }
@@ -272,7 +276,7 @@ void Window::openLink(const md::Run& run) {
   }
 }
 
-void Window::setMode(Mode mode) {
+void Window::setMode(Mode mode, bool remember) {
   if (tab().path.empty() || specialTab(tab().path)) {
     return;
   }
@@ -281,6 +285,9 @@ void Window::setMode(Mode mode) {
   }
   saveNow();
   tab().mode = mode;
+  if (remember) {
+    m_noteMode = mode;
+  }
   m_shownPath.clear();
   showCurrent();
   saveSettings();

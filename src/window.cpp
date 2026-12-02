@@ -758,6 +758,8 @@ void Window::openVault(const fs::path& root) {
       m_selected = static_cast<std::size_t>(json_object_get_int_member_with_default(session, "selected", 0));
       m_cardsFolder = json_object_get_string_member_with_default(session, "cardsFolder", "");
       m_graphFolder = json_object_get_string_member_with_default(session, "graphFolder", "");
+      m_noteMode = json_object_get_boolean_member_with_default(session, "noteReading", false) ? Mode::Read
+                                                                                              : Mode::Edit;
     }
     g_object_unref(parser);
   } else {
@@ -920,6 +922,7 @@ void Window::saveSettings() const {
   json_object_set_int_member(session, "selected", static_cast<gint64>(m_selected));
   json_object_set_string_member(session, "cardsFolder", m_cardsFolder.c_str());
   json_object_set_string_member(session, "graphFolder", m_graphFolder.c_str());
+  json_object_set_boolean_member(session, "noteReading", m_noteMode == Mode::Read);
   json_object_set_object_member(sessions, m_vault->root().c_str(), session);
 
   JsonObject* object = json_object_new();
