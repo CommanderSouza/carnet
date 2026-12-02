@@ -463,7 +463,7 @@ void Window::prepareFrame() {
     }
   }
   if (m_graphLayer->visible()) {
-    layoutGraph(renderer, left, bodyTop, mainWidth, height - bodyTop);
+    layoutGraph(renderer, left, headerHeight, mainWidth, height - headerHeight);
   }
   if (m_cardsLayer->visible()) {
     layoutCards(renderer, left, headerHeight, mainWidth, height - headerHeight);
