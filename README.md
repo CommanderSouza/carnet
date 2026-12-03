@@ -72,6 +72,25 @@ Carnet does not sync by itself: keep the vault in a folder that
 [Navette](https://git.disroot.org/souzaricardo/navette) syncs with your WebDAV server
 (Nextcloud and others). Carnet picks up files that change on disk within two seconds.
 
+## CLI
+
+The same `carnet` binary runs these commands without opening a window:
+
+```sh
+carnet capture [--vault PATH] [--note NAME] TEXT
+carnet search [--vault PATH] QUERY
+carnet backlinks [--vault PATH] NOTE
+carnet check-links [--vault PATH]
+```
+
+Without `--vault`, commands use the most recently opened vault from Carnet's settings;
+they fail if there is none. `capture` appends a `- [YYYY-MM-DD HH:MM] TEXT` line
+to `Quick Notes.md` by default (or to the named note, creating it if needed).
+`search` matches text or `#tags` and prints `path:line: text`; `backlinks` prints
+paths linking to the named note. `check-links` prints missing `[[links]]` and
+`![[embeds]]` as `path:line: missing ...` and exits with status 1 if any are found.
+All paths in output are relative to the vault. Quote text and names containing spaces.
+
 ## Roadmap
 
 1. **Done (0.4)**: everything above.

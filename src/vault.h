@@ -24,6 +24,13 @@ struct SearchHit {
   std::string text;      // the matching line, trimmed
 };
 
+struct BrokenLink {
+  std::string path;
+  int line = 0;
+  std::string target;
+  bool embed = false;
+};
+
 struct Bookmark {
   std::string type;  // "file", "folder", "search", ... (Obsidian's types)
   std::string path;  // for files and folders
@@ -73,6 +80,8 @@ public:
   std::optional<std::string> resolve(std::string_view target) const;
   // Notes that link to `path`.
   std::vector<std::string> backlinks(std::string_view path) const;
+  // Missing note links and embeds, with source locations.
+  std::vector<BrokenLink> brokenLinks() const;
   // Case-insensitive search over note names and contents.
   std::vector<SearchHit> search(std::string_view query, std::size_t limit = 200) const;
   // Note paths ranked for the quick switcher: name matches first, then path matches.

@@ -1,5 +1,5 @@
 project('carnet', 'c', 'cpp',
-  version: '0.5.2',
+  version: '0.6.0',
   meson_version: '>=1.3',
   default_options: ['cpp_std=c++23', 'warning_level=2', 'buildtype=release'],
 )
@@ -23,8 +23,8 @@ core_lib = static_library('carnet-core', ['src/vault.cpp', 'src/markdown.cpp'], 
 core_dep = declare_dependency(link_with: core_lib, include_directories: include_directories('src'),
   dependencies: core_deps)
 
-executable('carnet',
-  ['src/main.cpp', 'src/clipboard.cpp', 'src/window.cpp', 'src/window_sidebar.cpp', 'src/window_notes.cpp',
+carnet_exe = executable('carnet',
+  ['src/main.cpp', 'src/cli.cpp', 'src/clipboard.cpp', 'src/window.cpp', 'src/window_sidebar.cpp', 'src/window_notes.cpp',
    'src/window_dialogs.cpp', 'src/window_panels.cpp', 'src/window_graph.cpp', 'src/window_format.cpp', 'src/window_cards.cpp'],
   dependencies: [toolkit.get_variable('carnet_ui_dep'), core_dep, dependency('libportal'), dependency('wayland-client'), dependency('pangocairo')],
   install: true,
@@ -39,3 +39,4 @@ install_data('LICENSE', toolkit.get_variable('luciole_license'),
 
 test('markdown', executable('markdown-test', 'tests/markdown.cpp', dependencies: [core_dep]))
 test('vault', executable('vault-test', 'tests/vault.cpp', dependencies: [core_dep]))
+test('cli', executable('cli-test', 'tests/cli.cpp', dependencies: [core_dep]), args: [carnet_exe])

@@ -48,8 +48,13 @@ std::string withoutExtension(std::string_view path) {
 }
 
 // Every [[target]] in a note: the part before '|' or '#'.
-std::vector<std::string> linkTargets(std::string_view text) {
-  std::vector<std::string> out;
+struct LinkTarget {
+  std::string target;
+  bool embed;
+};
+
+std::vector<LinkTarget> linkTargets(std::string_view text) {
+  std::vector<LinkTarget> out;
   std::size_t at = 0;
   while ((at = text.find("[[", at)) != std::string_view::npos) {
     const auto end = text.find("]]", at + 2);
@@ -58,8 +63,8 @@ std::vector<std::string> linkTargets(std::string_view text) {
     }
     auto target = text.substr(at + 2, end - at - 2);
     target = target.substr(0, std::min(target.find('|'), target.find('#')));
-    if (!target.empty() && target.find('\n') == std::string_view::npos) {
-      out.emplace_back(target);
+    if (target.find('\n') == std::string_view::npos) {
+      out.push_back({std::string(target), at > 0 && text[at - 1] == '!'});
     }
     at = end + 2;
   }
@@ -341,10 +346,43 @@ std::vector<std::string> Vault::backlinks(std::string_view path) const {
     } catch (const std::exception&) {
       continue;
     }
-    for (const auto& target : linkTargets(text)) {
-      if (const auto resolved = resolve(target); resolved && *resolved == path) {
+    for (const auto& link : linkTargets(text)) {
+      if (const auto resolved = resolve(link.target); resolved && *resolved == path) {
         out.push_back(entry.path);
         break;
+      }
+    }
+  }
+  return out;
+}
+
+std::vector<BrokenLink> Vault::brokenLinks() const {
+  std::vector<BrokenLink> out;
+  for (const auto& entry : m_entries) {
+    if (entry.folder || !entry.kind.empty()) {
+      continue;
+    }
+    std::istringstream lines(read(entry.path));
+    std::string line;
+    for (int number = 1; std::getline(lines, line); ++number) {
+      for (const auto& link : linkTargets(line)) {
+        // [[#Heading]] points within the current note.
+        if (link.target.empty()) {
+          continue;
+        }
+        bool found = resolve(link.target).has_value();
+        if (link.embed && !found) {
+          // Non-Markdown attachments can also be embedded by filename.
+          for (const auto& file : m_entries) {
+            if (!file.folder && (file.path == link.target || fs::path(file.path).filename() == link.target)) {
+              found = true;
+              break;
+            }
+          }
+        }
+        if (!found) {
+          out.push_back({entry.path, number, link.target, link.embed});
+        }
       }
     }
   }

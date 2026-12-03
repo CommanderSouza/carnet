@@ -2,6 +2,7 @@
 #include "app/palette_watcher.h"
 #include "carnet_config.h"
 #include "clipboard.h"
+#include "cli.h"
 #include "core/application_identity.h"
 #include "core/files/resource_paths.h"
 #include "core/input/key_symbols.h"
@@ -33,12 +34,18 @@
 namespace fs = std::filesystem;
 
 int main(int argc, char* argv[]) {
+  if (argc > 1 && (std::string_view(argv[1]) == "capture" || std::string_view(argv[1]) == "search"
+                   || std::string_view(argv[1]) == "backlinks" || std::string_view(argv[1]) == "check-links")) {
+    return carnet::runCli(argc, argv);
+  }
   // --vault FOLDER opens that folder instead of the last vault.
   std::string vault;
   for (int i = 1; i < argc; ++i) {
     const std::string_view arg = argv[i];
     if (arg == "--help") {
-      std::println("Usage: carnet [--vault FOLDER]\nObsidian-compatible Markdown notes on Wayland.");
+      std::println("Usage: carnet [--vault FOLDER]\n"
+                   "       carnet {{capture|search|backlinks|check-links}} [options]\n"
+                   "Obsidian-compatible Markdown notes on Wayland.");
       return EXIT_SUCCESS;
     }
     if (arg == "--version") {
