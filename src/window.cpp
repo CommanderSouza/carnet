@@ -617,6 +617,13 @@ bool Window::shortcut(const KeyboardEvent& event) {
     case XKB_KEY_w: closeTab(m_selected); return true;
     case XKB_KEY_q: m_surface.close(); return true;
     case XKB_KEY_s: saveNow(); return true;
+    case XKB_KEY_g: openGraph(); return true;
+    case XKB_KEY_c:
+      if (shift) {
+        openCards();
+        return true;
+      }
+      return false;
     case XKB_KEY_f:
       if (shift) {
         setSidebar(true);

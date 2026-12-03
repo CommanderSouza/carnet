@@ -74,8 +74,8 @@ std::vector<Window::Command> Window::commands() {
   return {
       {"New note", "file-plus", "Ctrl+N", [this] { newNote(); }},
       {"Open quick switcher", "files", "Ctrl+O", [this] { DeferredCall::callLater([this] { openDialog(Dialog::Switcher); }); }},
-      {"Open graph view", "affiliate", "", [this] { openGraph(); }},
-      {"Open Cards View", "layout-grid", "", [this] { openCards(); }},
+      {"Open graph view", "affiliate", "Ctrl+G", [this] { openGraph(); }},
+      {"Open Cards View", "layout-grid", "Ctrl+Shift+C", [this] { openCards(); }},
       {"Toggle right sidebar", "layout-sidebar-right", "", [this] { setRightBar(!m_rightOpen); }},
       {"Show backlinks", "arrow-right-to-arc", "", [this] { setRightPanel(RightPanel::Backlinks); }},
       {"Show outgoing links", "arrow-right-from-arc", "", [this] { setRightPanel(RightPanel::Outgoing); }},
@@ -395,7 +395,8 @@ void Window::filterDialog() {
   case Dialog::Shortcuts:
     for (const auto& [action, keys] : std::initializer_list<std::pair<const char*, const char*>>{
              {"New note", "Ctrl+N"}, {"Quick switcher", "Ctrl+O"}, {"Command palette", "Ctrl+P / F10"},
-             {"Toggle reading view", "Ctrl+E"}, {"Search all notes", "Ctrl+Shift+F"}, {"New tab / close tab", "Ctrl+T / Ctrl+W"},
+             {"Toggle reading view", "Ctrl+E"}, {"Search all notes", "Ctrl+Shift+F"},
+             {"Graph view / Cards View", "Ctrl+G / Ctrl+Shift+C"}, {"New tab / close tab", "Ctrl+T / Ctrl+W"},
              {"Next / previous tab", "Ctrl+Tab / Ctrl+Shift+Tab"}, {"Back / forward", "Alt+← / Alt+→"},
              {"Save now (it saves by itself)", "Ctrl+S"}, {"Fullscreen", "F11"}, {"Quit", "Ctrl+Q"}}) {
       m_dialogList->addChild(ui::row({.align = FlexAlign::Center, .gap = Style::spaceMd, .paddingV = 3.0F},

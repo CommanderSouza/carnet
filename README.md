@@ -61,6 +61,7 @@ the same vault works in Obsidian on a phone and in Carnet here:
 | `Ctrl+N` / `Ctrl+O` / `Ctrl+P` | New note / quick switcher / command palette |
 | `Ctrl+E` | Toggle reading view |
 | `Ctrl+Shift+F` | Search all notes |
+| `Ctrl+G` / `Ctrl+Shift+C` | Graph view / Cards View |
 | `Ctrl+T` / `Ctrl+W` / `Ctrl+Tab` | New / close / next tab |
 | `Alt+←` / `Alt+→` | Back / forward |
 | `F1` / `F10` / `F11` | Shortcuts / command palette / fullscreen |
