@@ -101,6 +101,16 @@ void Window::buildGraph() {
                                 openMenu(Menu::Folders, "graph", x, y + m_graphFolderButton->height());
                               }}));
   m_graphFolderButton->setZIndex(3);
+  layer->addChild(ui::button({.out = &m_graphDisplayButton, .text = "Display", .glyph = "adjustments",
+                              .fontSize = Style::fontSizeBody, .glyphSize = Style::baseGlyphSize - 2.0F,
+                              .controlHeight = Style::controlHeightSm, .variant = ButtonVariant::Ghost,
+                              .tooltip = "Folder groups, clouds and shading", .onClick = [this] {
+                                float x = 0.0F;
+                                float y = 0.0F;
+                                Node::absolutePosition(m_graphDisplayButton, x, y);
+                                openMenu(Menu::GraphDisplay, {}, x, y + m_graphDisplayButton->height());
+                              }}));
+  m_graphDisplayButton->setZIndex(3);
   m_root->addChild(std::move(layer));
 }
 
@@ -129,6 +139,16 @@ void Window::rebuildGraph() {
     layer.removeChild(node.dot);
     layer.removeChild(node.label);
   }
+  for (Box* cloud : m_graphClouds) {
+    layer.removeChild(cloud);
+  }
+  for (const auto& [dot, label] : m_graphLegend) {
+    layer.removeChild(dot);
+    layer.removeChild(label);
+  }
+  m_graphClouds.clear();
+  m_graphLegend.clear();
+  m_graphGroups.clear();
   m_graphNodes.clear();
   m_graphEdges.clear();
   m_graphEdgeBoxes.clear();
@@ -138,11 +158,39 @@ void Window::rebuildGraph() {
   std::map<std::string, int> index;
   checkViewFolders();
   const auto inside = m_graphFolder.empty() ? std::string{} : m_graphFolder + "/";
+  // Each note's group is its first folder below the shown one.
+  std::vector<std::pair<std::string, std::string>> found;
+  std::set<std::string> groups;
   for (const auto& entry : m_vault->entries()) {
     if (!entry.folder && entry.kind.empty() && entry.path.starts_with(inside)) {
-      index[entry.path] = static_cast<int>(m_graphNodes.size());
-      m_graphNodes.push_back({.path = entry.path, .x = spread(random), .y = spread(random)});
+      const auto rest = entry.path.substr(inside.size());
+      const auto slash = rest.find('/');
+      auto group = slash == std::string::npos ? std::string{} : rest.substr(0, slash);
+      groups.insert(group);
+      found.emplace_back(entry.path, std::move(group));
     }
+  }
+  m_graphGroups.assign(groups.begin(), groups.end());
+  const auto groupCount = static_cast<int>(m_graphGroups.size());
+  for (const auto& [path, group] : found) {
+    const int g = static_cast<int>(std::ranges::find(m_graphGroups, group) - m_graphGroups.begin());
+    float x = spread(random);
+    float y = spread(random);
+    if (m_graphGrouped && groupCount > 1) {
+      // Start each group in its own sector, so the clusters form quickly.
+      const float angle = 6.2831853F * static_cast<float>(g) / static_cast<float>(groupCount);
+      x = x * 0.4F + std::cos(angle) * 260.0F;
+      y = y * 0.4F + std::sin(angle) * 260.0F;
+    }
+    index[path] = static_cast<int>(m_graphNodes.size());
+    m_graphNodes.push_back({.path = path, .x = x, .y = y, .group = g});
+  }
+  // Clouds sit under the links and dots; the legend sits above them.
+  for (int g = 0; g < groupCount; ++g) {
+    auto cloud = ui::box({.out = nullptr, .fill = clearColorSpec()});
+    cloud->setHitTestVisible(false);
+    m_graphClouds.push_back(cloud.get());
+    layer.addChild(std::move(cloud));
   }
   std::set<std::pair<int, int>> edges;
   for (const auto& node : m_graphNodes) {
@@ -189,6 +237,20 @@ void Window::rebuildGraph() {
     label->setHitTestVisible(false);
     layer.addChild(std::move(label));
   }
+  for (int g = 0; g < groupCount; ++g) {
+    auto dot = ui::box({.fill = clearColorSpec()});
+    dot->setHitTestVisible(false);
+    dot->setZIndex(3);
+    const auto& name = m_graphGroups[static_cast<std::size_t>(g)];
+    auto label = ui::label({.text = name.empty() ? (inside.empty() ? m_vault->name() : vaultName(m_graphFolder)) : name,
+                            .fontSize = Style::fontSizeCaption, .color = colorSpecFromRole(ColorRole::OnSurface),
+                            .maxLines = 1});
+    label->setHitTestVisible(false);
+    label->setZIndex(3);
+    m_graphLegend.emplace_back(dot.get(), label.get());
+    layer.addChild(std::move(dot));
+    layer.addChild(std::move(label));
+  }
   // Let the forces settle over a few seconds, drawing as they go.
   m_graphSteps = 0;
   m_graphTimer.startRepeating(std::chrono::milliseconds(16), [this] { stepGraph(); });
@@ -232,6 +294,23 @@ void Window::stepGraph() {
     fx[static_cast<std::size_t>(b)] -= dx / distance * force;
     fy[static_cast<std::size_t>(b)] -= dy / distance * force;
   }
+  // Notes of one folder drift towards their group's centre.
+  if (m_graphGrouped && m_graphGroups.size() > 1) {
+    std::vector<float> cx(m_graphGroups.size(), 0.0F);
+    std::vector<float> cy(m_graphGroups.size(), 0.0F);
+    std::vector<int> members(m_graphGroups.size(), 0);
+    for (const auto& node : m_graphNodes) {
+      const auto g = static_cast<std::size_t>(node.group);
+      cx[g] += node.x;
+      cy[g] += node.y;
+      ++members[g];
+    }
+    for (std::size_t i = 0; i < count; ++i) {
+      const auto g = static_cast<std::size_t>(m_graphNodes[i].group);
+      fx[i] += (cx[g] / static_cast<float>(members[g]) - m_graphNodes[i].x) * 0.04F;
+      fy[i] += (cy[g] / static_cast<float>(members[g]) - m_graphNodes[i].y) * 0.04F;
+    }
+  }
   for (std::size_t i = 0; i < count; ++i) {
     auto& node = m_graphNodes[i];
     fx[i] -= node.x * 0.012F;
@@ -248,6 +327,19 @@ void Window::stepGraph() {
     node.y += node.vy;
   }
   m_surface.requestLayout();
+}
+
+ColorSpec Window::graphGroupColor(int group, float alpha) const {
+  // Hues spread evenly around the wheel, with the theme's tertiary saturation and lightness,
+  // so the groups stay apart and still match the palette.
+  float h = 0.0F;
+  float s = 0.0F;
+  float l = 0.0F;
+  rgbToHsl(palette.tertiary, h, s, l);
+  const auto count = std::max<std::size_t>(m_graphGroups.size(), 1);
+  const float hue = h + 360.0F * static_cast<float>(group) / static_cast<float>(count);
+  return ColorSpec{.role = std::nullopt, .fixed = hsl(hue, std::max(s, 0.45F), std::clamp(l, 0.45F, 0.75F)),
+                   .alpha = alpha};
 }
 
 int Window::graphNodeAt(float localX, float localY) const {
@@ -276,6 +368,9 @@ void Window::layoutGraph(Renderer& renderer, float x, float y, float width, floa
   m_graphFolderButton->arrange(renderer, {Style::spaceMd, Style::spaceMd,
                                           std::min(folderSize.width, std::max(80.0F, width * 0.4F)),
                                           Style::controlHeightSm});
+  const auto displaySize = m_graphDisplayButton->measure(renderer, {});
+  m_graphDisplayButton->arrange(renderer, {Style::spaceMd + m_graphFolderButton->width() + Style::spaceSm, Style::spaceMd,
+                                           displaySize.width, Style::controlHeightSm});
   const auto screen = [&](const GraphNode& node) {
     return std::pair{width / 2 + (node.x + m_graphPanX) * m_graphZoom, height / 2 + (node.y + m_graphPanY) * m_graphZoom};
   };
@@ -312,10 +407,12 @@ void Window::layoutGraph(Renderer& renderer, float x, float y, float width, floa
     const bool hovered = static_cast<int>(i) == m_graphHover;
     const bool faded = m_graphHover >= 0 && !neighbours.contains(static_cast<int>(i));
     // Notes are tertiary, stronger the more links they have; the hovered and open notes are primary.
-    const float strength = dotStrength(node.degree, m_graphMaxDegree);
-    node.dot->setFill(hovered || node.path == current
-                          ? colorSpecFromRole(ColorRole::Primary)
-                          : colorSpecFromRole(ColorRole::Tertiary, faded ? strength * 0.3F : strength));
+    // With groups on, each folder has its own colour.
+    const float strength = m_graphShade ? dotStrength(node.degree, m_graphMaxDegree) : 0.9F;
+    const float alpha = faded ? strength * 0.3F : strength;
+    node.dot->setFill(hovered || node.path == current ? colorSpecFromRole(ColorRole::Primary)
+                      : m_graphGrouped                ? graphGroupColor(node.group, alpha)
+                                                      : colorSpecFromRole(ColorRole::Tertiary, alpha));
     node.dot->setRadius(r);
     node.dot->arrange(renderer, {sx - r, sy - r, 2 * r, 2 * r});
     // Names show once zoomed in enough, and always for the hovered note and its neighbours.
@@ -327,6 +424,62 @@ void Window::layoutGraph(Renderer& renderer, float x, float y, float width, floa
       node.label->arrange(renderer, {sx - node.label->width() / 2, sy + r + 3.0F, node.label->width(),
                                      node.label->height()});
     }
+  }
+  // A light cloud behind each folder's notes, sized to reach its farthest note.
+  const bool clouds = m_graphGrouped && m_graphCloudsOn && m_graphGroups.size() > 1;
+  for (std::size_t g = 0; g < m_graphClouds.size(); ++g) {
+    Box* cloud = m_graphClouds[g];
+    cloud->setVisible(clouds);
+    if (!clouds) {
+      continue;
+    }
+    float cx = 0.0F;
+    float cy = 0.0F;
+    int members = 0;
+    for (const auto& node : m_graphNodes) {
+      if (static_cast<std::size_t>(node.group) == g) {
+        const auto [sx, sy] = screen(node);
+        cx += sx;
+        cy += sy;
+        ++members;
+      }
+    }
+    if (members == 0) {
+      cloud->setVisible(false);
+      continue;
+    }
+    cx /= static_cast<float>(members);
+    cy /= static_cast<float>(members);
+    float reach = 0.0F;
+    for (const auto& node : m_graphNodes) {
+      if (static_cast<std::size_t>(node.group) == g) {
+        const auto [sx, sy] = screen(node);
+        reach = std::max(reach, std::hypot(sx - cx, sy - cy) + dotRadius(node.degree) * m_graphZoom);
+      }
+    }
+    const float r = reach + 28.0F * m_graphZoom;
+    cloud->setFill(graphGroupColor(static_cast<int>(g), m_graphHover >= 0 ? 0.05F : 0.10F));
+    cloud->setRadius(r);
+    cloud->arrange(renderer, {cx - r, cy - r, 2 * r, 2 * r});
+  }
+  // The legend, top right: one coloured dot and name per folder.
+  const bool legend = m_graphGrouped && m_graphGroups.size() > 1;
+  float top = Style::spaceMd + 4.0F;
+  for (std::size_t g = 0; g < m_graphLegend.size(); ++g) {
+    auto [dot, label] = m_graphLegend[g];
+    dot->setVisible(legend);
+    label->setVisible(legend);
+    if (!legend) {
+      continue;
+    }
+    label->measure(renderer);
+    const float right = width - Style::spaceMd;
+    label->arrange(renderer, {right - label->width(), top, label->width(), label->height()});
+    const float d = 10.0F;
+    dot->setFill(graphGroupColor(static_cast<int>(g), 1.0F));
+    dot->setRadius(d / 2);
+    dot->arrange(renderer, {right - label->width() - d - 6.0F, top + (label->height() - d) / 2, d, d});
+    top += label->height() + 4.0F;
   }
 }
 

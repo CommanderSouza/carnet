@@ -76,12 +76,13 @@ private:
   enum class Panel { Files, Search, Bookmarks };
   enum class Mode { Edit, Read };
   enum class Dialog { None, Switcher, Commands, NewNote, Rename, NewFolder, Delete, Shortcuts, Settings, FontPicker, Vaults };
-  enum class Menu { None, Note, Tree, Vault, Tabs, Editor, Folders };
+  enum class Menu { None, Note, Tree, Vault, Tabs, Editor, Folders, GraphDisplay };
   enum class RightPanel { Backlinks, Outgoing, Tags, Properties, Outline };
   struct GraphNode {
     std::string path;
     float x = 0.0F, y = 0.0F, vx = 0.0F, vy = 0.0F;
     int degree = 0;
+    int group = 0; // index into m_graphGroups
     Box* dot = nullptr;
     Label* label = nullptr;
   };
@@ -165,6 +166,7 @@ private:
   void openGraph();
   void rebuildGraph();
   void stepGraph();
+  ColorSpec graphGroupColor(int group, float alpha) const;
   void layoutGraph(Renderer& renderer, float x, float y, float width, float height);
   int graphNodeAt(float localX, float localY) const;
 
@@ -310,6 +312,14 @@ private:
   Timer m_graphTimer;
   int m_graphSteps = 0;
   int m_graphMaxDegree = 0;
+  // Groups are the top-level folders of the shown folder; "" holds the notes directly in it.
+  std::vector<std::string> m_graphGroups;
+  std::vector<Box*> m_graphClouds;
+  std::vector<std::pair<Box*, Label*>> m_graphLegend;
+  Button* m_graphDisplayButton = nullptr;
+  bool m_graphGrouped = true;
+  bool m_graphCloudsOn = false;
+  bool m_graphShade = true;
   float m_graphZoom = 1.0F;
   float m_graphPanX = 0.0F;
   float m_graphPanY = 0.0F;
