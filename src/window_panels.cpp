@@ -288,8 +288,22 @@ void Window::refreshRight() {
   while (!content.children().empty()) {
     content.removeChild(content.children().back().get());
   }
-  const auto current = m_tabs.empty() ? std::string{} : tab().path;
+  // In the graph, the panels describe the last hovered note instead of the open tab.
+  const bool inGraph = !m_tabs.empty() && tab().path == graphTab;
+  const bool peeking = inGraph && !m_graphPeek.empty() && m_vault->exists(m_graphPeek);
+  const auto current = peeking ? m_graphPeek : m_tabs.empty() ? std::string{} : tab().path;
   const bool noteOpen = !current.empty() && !specialTab(current);
+  const auto textOf = [this](const std::string& path) -> std::string {
+    if (const auto it = m_notes.find(path); it != m_notes.end()) {
+      return it->second.text;
+    }
+    try {
+      return m_vault->read(path);
+    } catch (const std::exception&) {
+      return {};
+    }
+  };
+  const char* openHint = inGraph ? "Hover a note in the graph to see " : "Open a note to see ";
   const auto openRow = [this](std::string text, const char* glyph, std::string path, bool dim = false) {
     auto button = listRow(std::move(text), glyph, 0.0F, false, [this, path] {
       DeferredCall::callLater([this, path] { open(path); });
@@ -305,17 +319,22 @@ void Window::refreshRight() {
     for (const auto& entry : m_vault->entries()) {
       if (!entry.folder && entry.kind.empty()) {
         try {
-          notes.emplace_back(entry.path, entry.path == current ? note(current).text : m_vault->read(entry.path));
+          notes.emplace_back(entry.path, entry.path == current ? textOf(current) : m_vault->read(entry.path));
         } catch (const std::exception&) {
         }
       }
     }
   };
 
+  if (peeking) {
+    // Which note the panels describe; click it to open it.
+    content.addChild(openRow(noteName(current), "affiliate", current));
+    content.addChild(ui::label({.text = "", .height = Style::spaceSm}));
+  }
   switch (m_rightPanel) {
   case RightPanel::Backlinks: {
     if (!noteOpen) {
-      content.addChild(hint("Open a note to see what links to it."));
+      content.addChild(hint(std::string(openHint) + "what links to it."));
       break;
     }
     loadAll();
@@ -373,10 +392,10 @@ void Window::refreshRight() {
   }
   case RightPanel::Outgoing: {
     if (!noteOpen) {
-      content.addChild(hint("Open a note to see where it links."));
+      content.addChild(hint(std::string(openHint) + "where it links."));
       break;
     }
-    const auto& text = note(current).text;
+    const auto text = textOf(current);
     const auto targets = outgoing(text);
     content.addChild(heading("Links", std::to_string(targets.size())));
     if (targets.empty()) {
@@ -412,10 +431,15 @@ void Window::refreshRight() {
     break;
   }
   case RightPanel::Tags: {
-    loadAll();
+    // Every tag in the vault, or only the hovered note's.
     std::map<std::string, int> counts;
-    for (const auto& [path, text] : notes) {
-      collectTags(text, counts);
+    if (peeking) {
+      collectTags(textOf(current), counts);
+    } else {
+      loadAll();
+      for (const auto& [path, text] : notes) {
+        collectTags(text, counts);
+      }
     }
     if (counts.empty()) {
       content.addChild(hint("No tags found."));
@@ -434,6 +458,25 @@ void Window::refreshRight() {
     break;
   }
   case RightPanel::Properties: {
+    if (peeking) {
+      // The hovered note's own properties, with their values.
+      const auto text = textOf(current);
+      bool any = false;
+      for (const auto& block : md::parse(text.substr(0, md::frontmatterEnd(text)), colors())) {
+        if (block.kind == md::Block::Kind::Properties) {
+          for (const auto& [key, value] : block.properties) {
+            any = true;
+            auto row = listRow(key, propertyGlyph(key, value), 0.0F, false, [] {});
+            row->setBadge(value.size() > 24 ? value.substr(0, 23) + "…" : value);
+            content.addChild(std::move(row));
+          }
+        }
+      }
+      if (!any) {
+        content.addChild(hint("This note has no properties."));
+      }
+      break;
+    }
     loadAll();
     // Obsidian always lists its three built-in properties, used or not.
     std::map<std::string, int> counts{{"aliases", 0}, {"cssclasses", 0}, {"tags", 0}};
@@ -459,11 +502,11 @@ void Window::refreshRight() {
   }
   case RightPanel::Outline: {
     if (!noteOpen) {
-      content.addChild(hint("Open a note to see its headings."));
+      content.addChild(hint(std::string(openHint) + "its headings."));
       break;
     }
     bool any = false;
-    for (const auto& block : md::parse(note(current).text, colors())) {
+    for (const auto& block : md::parse(textOf(current), colors())) {
       if (block.kind != md::Block::Kind::Heading) {
         continue;
       }
@@ -482,8 +525,16 @@ void Window::refreshRight() {
         }
       }
       const int line = block.line;
-      content.addChild(listRow(plain, nullptr, static_cast<float>(block.level - 1) * 14.0F, false,
-                               [this, line] { DeferredCall::callLater([this, line] { goToLine(line); }); }));
+      // A hovered note's heading opens the note at that heading.
+      const auto target = peeking ? current : std::string{};
+      content.addChild(listRow(plain, nullptr, static_cast<float>(block.level - 1) * 14.0F, false, [this, line, target] {
+        DeferredCall::callLater([this, line, target] {
+          if (!target.empty()) {
+            open(target);
+          }
+          goToLine(line);
+        });
+      }));
     }
     if (!any) {
       content.addChild(hint("No headings found."));

@@ -40,7 +40,8 @@ the same vault works in Obsidian on a phone and in Carnet here:
   **Group by folder** gives each top-level folder its own colour (hues spread from the palette's
   tertiary), pulls its notes together and lists the folders top right; **Folder clouds** draws a
   light disc in the folder's colour behind each group; **Shade by links** makes notes with more
-  links stronger. The hovered and open notes are primary. The folder button at
+  links stronger. The hovered and open notes are primary. With the right sidebar open, hovering a note shows its backlinks,
+  links, outline, tags and properties there; the last hovered note stays until you hover another. The folder button at
   the top left shows only one folder's notes.
 - **Edit / Reading** toggle (Ctrl+E): the editor shows the Markdown with colours; reading view
   renders headings, lists, clickable tasks, callouts, quotes, tables, code, properties and

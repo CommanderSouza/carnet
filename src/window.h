@@ -310,6 +310,9 @@ private:
   std::vector<std::pair<int, int>> m_graphEdges;
   std::vector<Box*> m_graphEdgeBoxes;
   Timer m_graphTimer;
+  // The note last hovered in the graph: the right sidebar describes it until another is hovered.
+  std::string m_graphPeek;
+  Timer m_peekTimer;
   int m_graphSteps = 0;
   int m_graphMaxDegree = 0;
   // Groups are the top-level folders of the shown folder; "" holds the notes directly in it.

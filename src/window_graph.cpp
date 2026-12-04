@@ -55,6 +55,13 @@ void Window::buildGraph() {
         const int hover = graphNodeAt(event.localX, event.localY);
         if (hover != m_graphHover) {
           m_graphHover = hover;
+          if (hover >= 0) {
+            // Show the hovered note in the right sidebar, once the pointer rests on it.
+            m_graphPeek = m_graphNodes[static_cast<std::size_t>(hover)].path;
+            if (m_rightOpen) {
+              m_peekTimer.start(std::chrono::milliseconds(150), [this] { refreshRight(); });
+            }
+          }
           m_surface.requestLayout();
         }
       },
