@@ -110,3 +110,10 @@ meson compile -C build
 meson test -C build --print-errorlogs
 ./build/carnet --vault ~/some/vault
 ```
+
+## Credits
+
+Thanks to these open source projects:
+
+- [Luciole](https://github.com/noctalia-dev/luciole) (MIT): the Noctalia UI toolkit Carnet is built on, pinned in `subprojects/`, with Lucarne's editor patches.
+- [Noctalia](https://github.com/noctalia-dev/noctalia) (MIT): the desktop shell whose palette and look Carnet follows.
