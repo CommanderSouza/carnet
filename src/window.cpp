@@ -744,6 +744,7 @@ void Window::openVault(const fs::path& root) {
   m_shownPath.clear();
   m_cardsFolder.clear();
   m_graphFolder.clear();
+  m_cardColors.clear();
   if (JsonParser* parser = json_parser_new(); json_parser_load_from_file(parser, settingsFile().c_str(), nullptr)) {
     JsonNode* node = json_parser_get_root(parser);
     JsonObject* object = node && JSON_NODE_HOLDS_OBJECT(node) ? json_node_get_object(node) : nullptr;
@@ -765,6 +766,19 @@ void Window::openVault(const fs::path& root) {
       m_selected = static_cast<std::size_t>(json_object_get_int_member_with_default(session, "selected", 0));
       m_cardsFolder = json_object_get_string_member_with_default(session, "cardsFolder", "");
       m_graphFolder = json_object_get_string_member_with_default(session, "graphFolder", "");
+      // Card colours, dropping notes that no longer exist.
+      if (json_object_has_member(session, "cardColors")) {
+        JsonObject* colors = json_object_get_object_member(session, "cardColors");
+        GList* members = colors ? json_object_get_members(colors) : nullptr;
+        for (GList* item = members; item; item = item->next) {
+          const auto* path = static_cast<const char*>(item->data);
+          const auto role = cardColorFromName(json_object_get_string_member_with_default(colors, path, ""));
+          if (role && m_vault->exists(path)) {
+            m_cardColors[path] = *role;
+          }
+        }
+        g_list_free(members);
+      }
       m_noteMode = json_object_get_boolean_member_with_default(session, "noteReading", false) ? Mode::Read
                                                                                               : Mode::Edit;
     }
@@ -929,6 +943,11 @@ void Window::saveSettings() const {
   json_object_set_int_member(session, "selected", static_cast<gint64>(m_selected));
   json_object_set_string_member(session, "cardsFolder", m_cardsFolder.c_str());
   json_object_set_string_member(session, "graphFolder", m_graphFolder.c_str());
+  JsonObject* cardColors = json_object_new();
+  for (const auto& [path, role] : m_cardColors) {
+    json_object_set_string_member(cardColors, path.c_str(), cardColorName(role));
+  }
+  json_object_set_object_member(session, "cardColors", cardColors);
   json_object_set_boolean_member(session, "noteReading", m_noteMode == Mode::Read);
   json_object_set_object_member(sessions, m_vault->root().c_str(), session);
 

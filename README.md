@@ -36,7 +36,8 @@ the same vault works in Obsidian on a phone and in Carnet here:
 - **Right sidebar** (toggle at the top right): backlinks and unlinked mentions, outgoing links,
   all tags with counts, all properties, and the note's outline (click a heading to jump to it).
 - **Graph view** (ribbon or command palette): every note and the links between them. Drag to
-  pan, scroll to zoom, hover to light a note's neighbours, click to open it. The folder button at
+  pan, scroll to zoom, hover to light a note's neighbours, click to open it. Notes take the palette's tertiary colour,
+  stronger the more links they have; the hovered and open notes are primary. The folder button at
   the top left shows only one folder's notes.
 - **Edit / Reading** toggle (Ctrl+E): the editor shows the Markdown with colours; reading view
   renders headings, lists, clickable tasks, callouts, quotes, tables, code, properties and
@@ -44,7 +45,8 @@ the same vault works in Obsidian on a phone and in Carnet here:
 - **Cards View** (ribbon or command palette): every note as a card with its title and first lines,
   like Google Keep, in as many columns as fit. Bookmarked notes sit in their own section on
   top, the rest follow from the most recently changed. A folder button and a text filter at the
-  top; click a card to open it, right-click for the note menu. Both views remember their folder
+  top; click a card to open it, right-click for the note menu, where **Card color** gives a card the
+  palette's primary, secondary or tertiary colour (kept per vault). Both views remember their folder
   for each vault.
 - **Right-click in the editor**: add a link or an external link; Format (bold, italic,
   strikethrough, highlight, code, math, comment, clear); Paragraph (bullet, numbered and task

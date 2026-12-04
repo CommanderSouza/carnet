@@ -91,7 +91,45 @@ std::vector<Excerpt> excerpt(std::string_view text, const md::Colors& colors, bo
   return out;
 }
 
+// The container and text roles that go with a card's accent colour.
+ColorRole containerOf(ColorRole role) {
+  switch (role) {
+  case ColorRole::Primary: return ColorRole::PrimaryContainer;
+  case ColorRole::Secondary: return ColorRole::SecondaryContainer;
+  default: return ColorRole::TertiaryContainer;
+  }
+}
+
+ColorRole onContainerOf(ColorRole role) {
+  switch (role) {
+  case ColorRole::Primary: return ColorRole::OnPrimaryContainer;
+  case ColorRole::Secondary: return ColorRole::OnSecondaryContainer;
+  default: return ColorRole::OnTertiaryContainer;
+  }
+}
+
 } // namespace
+
+std::optional<ColorRole> cardColorFromName(std::string_view name) {
+  if (name == "primary") {
+    return ColorRole::Primary;
+  }
+  if (name == "secondary") {
+    return ColorRole::Secondary;
+  }
+  if (name == "tertiary") {
+    return ColorRole::Tertiary;
+  }
+  return std::nullopt;
+}
+
+const char* cardColorName(ColorRole role) {
+  switch (role) {
+  case ColorRole::Primary: return "primary";
+  case ColorRole::Secondary: return "secondary";
+  default: return "tertiary";
+  }
+}
 
 void Window::buildCards() {
   auto layer = std::make_unique<ManualBox>();
@@ -210,20 +248,29 @@ void Window::rebuildCards() {
       const auto target = static_cast<std::size_t>(std::ranges::min_element(heights) - heights.begin());
       heights[target] += 56.0F + static_cast<float>(lines.size()) * 21.0F;
 
+      // A coloured card takes its accent's container fill and text; the others stay neutral.
+      const auto colored = m_cardColors.find(card->path);
+      const std::optional<ColorRole> accent =
+          colored != m_cardColors.end() ? std::optional{colored->second} : std::nullopt;
+      const auto fill = accent ? colorSpecFromRole(containerOf(*accent)) : colorSpecFromRole(ColorRole::SurfaceContainer);
+      const auto hoverFill = accent ? colorSpecFromRole(containerOf(*accent)) : colorSpecFromRole(ColorRole::SurfaceContainerHigh);
+      const auto border = accent ? colorSpecFromRole(*accent, 0.35F) : colorSpecFromRole(ColorRole::OnSurface, 0.08F);
+      const auto hoverBorder = accent ? colorSpecFromRole(*accent, 0.9F) : border;
+      const auto strong = accent ? onContainerOf(*accent) : ColorRole::OnSurface;
+      const auto soft = accent ? onContainerOf(*accent) : ColorRole::OnSurfaceVariant;
       Flex* box = nullptr;
       auto frame = ui::column({.out = &box, .align = FlexAlign::Stretch, .gap = 4.0F, .padding = Style::spaceMd,
-                               .fill = colorSpecFromRole(ColorRole::SurfaceContainer), .styleRadius = Style::radiusLg});
-      box->setBorder(colorSpecFromRole(ColorRole::OnSurface, 0.08F), 1.0F);
+                               .fill = fill, .styleRadius = Style::radiusLg});
+      box->setBorder(border, 1.0F);
       frame->addChild(ui::label({.text = noteName(card->path), .fontSize = Style::fontSizeBody + 1.0F,
-                                 .fontWeight = FontWeight::SemiBold, .color = colorSpecFromRole(ColorRole::OnSurface),
+                                 .fontWeight = FontWeight::SemiBold, .color = colorSpecFromRole(strong),
                                  .maxLines = 2, .ellipsize = TextEllipsize::End}));
       for (const auto& line : lines) {
         Label* label = nullptr;
         frame->addChild(ui::label({.out = &label, .fontSize = Style::fontSizeCaption + 1.0F,
                                    .fontWeight = line.heading ? FontWeight::SemiBold : FontWeight::Normal,
-                                   .color = colorSpecFromRole(line.heading ? ColorRole::OnSurface
-                                                              : line.done  ? ColorRole::OnSurfaceVariant
-                                                                           : ColorRole::OnSurfaceVariant),
+                                   .color = line.heading ? colorSpecFromRole(strong)
+                                                         : colorSpecFromRole(soft, accent ? 0.85F : 1.0F),
                                    .maxLines = 3, .ellipsize = TextEllipsize::End}));
         label->setUseMarkup(true);
         label->setText(line.markup);
@@ -233,11 +280,11 @@ void Window::rebuildCards() {
       }
       if (more) {
         frame->addChild(ui::label({.text = "…", .fontSize = Style::fontSizeCaption,
-                                   .color = colorSpecFromRole(ColorRole::OnSurfaceVariant)}));
+                                   .color = colorSpecFromRole(soft)}));
       }
       if (const auto slash = card->path.rfind('/'); slash != std::string::npos) {
         frame->addChild(ui::label({.text = card->path.substr(0, slash), .fontSize = Style::fontSizeCaption,
-                                   .color = colorSpecFromRole(ColorRole::Primary, 0.8F), .maxLines = 1,
+                                   .color = accent ? colorSpecFromRole(strong, 0.75F) : colorSpecFromRole(ColorRole::Primary, 0.8F), .maxLines = 1,
                                    .ellipsize = TextEllipsize::Start}));
       }
       // The whole card answers clicks: open it, or the usual note menu on right-click.
@@ -245,10 +292,14 @@ void Window::rebuildCards() {
       InputArea* area = nullptr;
       frame->addChild(ui::inputArea({
           .out = &area, .acceptedButtons = InputArea::buttonMask(BTN_LEFT) | InputArea::buttonMask(BTN_RIGHT),
-          .onEnter = [box](const InputArea::PointerData&) {
-            box->setFill(colorSpecFromRole(ColorRole::SurfaceContainerHigh));
+          .onEnter = [box, hoverFill, hoverBorder](const InputArea::PointerData&) {
+            box->setFill(hoverFill);
+            box->setBorder(hoverBorder, 1.0F);
           },
-          .onLeave = [box] { box->setFill(colorSpecFromRole(ColorRole::SurfaceContainer)); },
+          .onLeave = [box, fill, border] {
+            box->setFill(fill);
+            box->setBorder(border, 1.0F);
+          },
           .onPress = [this, path](const InputArea::PointerData& event) {
             if (event.pressed && event.button == BTN_RIGHT) {
               const float x = event.sceneX;

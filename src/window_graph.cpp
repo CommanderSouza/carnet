@@ -19,6 +19,14 @@ float dotRadius(int degree) {
   return 4.0F + std::sqrt(static_cast<float>(degree)) * 2.2F;
 }
 
+// How strong a note's colour is: faint with few links, full for the most linked note in view.
+float dotStrength(int degree, int maxDegree) {
+  if (maxDegree <= 0) {
+    return 0.4F;
+  }
+  return 0.4F + 0.6F * std::sqrt(static_cast<float>(degree) / static_cast<float>(maxDegree));
+}
+
 } // namespace
 
 void Window::buildGraph() {
@@ -162,15 +170,18 @@ void Window::rebuildGraph() {
     }
   }
   m_graphEdges.assign(edges.begin(), edges.end());
+  m_graphMaxDegree = 0;
   for (const auto& [a, b] : m_graphEdges) {
     ++m_graphNodes[static_cast<std::size_t>(a)].degree;
     ++m_graphNodes[static_cast<std::size_t>(b)].degree;
+    m_graphMaxDegree = std::max({m_graphMaxDegree, m_graphNodes[static_cast<std::size_t>(a)].degree,
+                                 m_graphNodes[static_cast<std::size_t>(b)].degree});
     auto line = ui::box({.fill = colorSpecFromRole(ColorRole::OnSurface, 0.18F)});
     m_graphEdgeBoxes.push_back(line.get());
     layer.addChild(std::move(line));
   }
   for (auto& node : m_graphNodes) {
-    auto dot = ui::box({.out = &node.dot, .fill = colorSpecFromRole(ColorRole::OnSurfaceVariant)});
+    auto dot = ui::box({.out = &node.dot, .fill = colorSpecFromRole(ColorRole::Tertiary)});
     dot->setHitTestVisible(false);
     layer.addChild(std::move(dot));
     auto label = ui::label({.out = &node.label, .text = noteName(node.path), .fontSize = Style::fontSizeCaption,
@@ -300,9 +311,11 @@ void Window::layoutGraph(Renderer& renderer, float x, float y, float width, floa
     const float r = std::max(dotRadius(node.degree) * m_graphZoom, 2.5F);
     const bool hovered = static_cast<int>(i) == m_graphHover;
     const bool faded = m_graphHover >= 0 && !neighbours.contains(static_cast<int>(i));
-    node.dot->setFill(hovered || node.path == current ? colorSpecFromRole(ColorRole::Primary)
-                                                      : colorSpecFromRole(ColorRole::OnSurfaceVariant,
-                                                                          faded ? 0.3F : 0.9F));
+    // Notes are tertiary, stronger the more links they have; the hovered and open notes are primary.
+    const float strength = dotStrength(node.degree, m_graphMaxDegree);
+    node.dot->setFill(hovered || node.path == current
+                          ? colorSpecFromRole(ColorRole::Primary)
+                          : colorSpecFromRole(ColorRole::Tertiary, faded ? strength * 0.3F : strength));
     node.dot->setRadius(r);
     node.dot->arrange(renderer, {sx - r, sy - r, 2 * r, 2 * r});
     // Names show once zoomed in enough, and always for the hovered note and its neighbours.

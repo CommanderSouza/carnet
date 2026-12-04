@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <format>
+#include <tuple>
 
 namespace carnet {
 namespace {
@@ -21,6 +22,10 @@ enum MenuId {
   TrashItem,
   NewNoteHere,
   NewFolderHere,
+  CardColorNone = 20,
+  CardColorPrimary,
+  CardColorSecondary,
+  CardColorTertiary,
   OpenFolderVault = 50,
   ManageVaults,
   VaultBase = 100,
@@ -325,6 +330,21 @@ void Window::openMenu(Menu menu, std::string path, float x, float y) {
       entries.push_back({.id = OpenNewTab, .label = "Open in new tab", .glyph = "plus"});
       entries.push_back({.id = ToggleBookmark, .label = m_vault->bookmarked(path) ? "Remove bookmark" : "Bookmark",
                          .glyph = "bookmark"});
+      if (tab().path == cardsTab) {
+        // In Cards View a card can take one of the palette's three accent colours.
+        const auto colored = m_cardColors.find(path);
+        const auto chosen = colored != m_cardColors.end() ? std::optional{colored->second} : std::nullopt;
+        entries.push_back({.label = "", .separator = true});
+        entries.push_back({.label = "Card color", .header = true});
+        entries.push_back({.id = CardColorNone, .label = "None", .radio = true, .toggleState = chosen ? 0 : 1,
+                           .indicatorColor = colorSpecFromRole(ColorRole::SurfaceContainerHighest)});
+        for (const auto& [id, role, name] : {std::tuple{CardColorPrimary, ColorRole::Primary, "Primary"},
+                                             std::tuple{CardColorSecondary, ColorRole::Secondary, "Secondary"},
+                                             std::tuple{CardColorTertiary, ColorRole::Tertiary, "Tertiary"}}) {
+          entries.push_back({.id = id, .label = name, .radio = true, .toggleState = chosen == role ? 1 : 0,
+                             .indicatorColor = colorSpecFromRole(role)});
+        }
+      }
     }
     if (!path.empty()) {
       entries.push_back({.id = RenameItem, .label = "Rename…", .glyph = "pencil"});
@@ -455,6 +475,20 @@ void Window::openMenu(Menu menu, std::string path, float x, float y) {
         case TrashItem: openDialog(Dialog::Delete, path); break;
         case NewNoteHere: newNote(path); break;
         case NewFolderHere: openDialog(Dialog::NewFolder, path); break;
+        case CardColorNone:
+        case CardColorPrimary:
+        case CardColorSecondary:
+        case CardColorTertiary:
+          if (id == CardColorNone) {
+            m_cardColors.erase(path);
+          } else {
+            m_cardColors[path] = id == CardColorPrimary     ? ColorRole::Primary
+                                 : id == CardColorSecondary ? ColorRole::Secondary
+                                                            : ColorRole::Tertiary;
+          }
+          saveSettings();
+          rebuildCards();
+          break;
         default: break;
         }
       });
@@ -636,6 +670,13 @@ void Window::moved(const std::string& from, const std::string& to) {
   m_collapsed = std::move(collapsed);
   follow(m_cardsFolder);
   follow(m_graphFolder);
+  std::map<std::string, ColorRole> cardColors;
+  for (const auto& [path, role] : m_cardColors) {
+    auto key = path;
+    follow(key);
+    cardColors[key] = role;
+  }
+  m_cardColors = std::move(cardColors);
   try {
     if (m_vault->bookmarked(from)) {
       m_vault->setBookmarked(from, false);

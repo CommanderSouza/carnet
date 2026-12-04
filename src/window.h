@@ -40,6 +40,9 @@ namespace carnet {
 std::string tildePath(const std::filesystem::path& path);
 // Quiet list rows like Obsidian's: no fill until hovered, a soft grey when selected.
 void styleRow(Button& button, bool selected);
+// Card colours as saved in the settings: "primary", "secondary" or "tertiary".
+std::optional<ColorRole> cardColorFromName(std::string_view name);
+const char* cardColorName(ColorRole role);
 // A sidebar list row; `rightClick` gets the pointer position.
 std::unique_ptr<Button> listRow(std::string text, const char* glyph, float indent, bool selected,
                                 std::function<void()> click, std::function<void(float, float)> rightClick = nullptr);
@@ -277,6 +280,8 @@ private:
   int m_cardColumns = 0;
   Timer m_cardsTimer;
   std::string m_cardsFolder;
+  // Card colors by note path: a palette accent role (Primary, Secondary or Tertiary).
+  std::map<std::string, ColorRole> m_cardColors;
   Button* m_cardsFolderButton = nullptr;
   std::string m_graphFolder;
   Button* m_graphFolderButton = nullptr;
@@ -304,6 +309,7 @@ private:
   std::vector<Box*> m_graphEdgeBoxes;
   Timer m_graphTimer;
   int m_graphSteps = 0;
+  int m_graphMaxDegree = 0;
   float m_graphZoom = 1.0F;
   float m_graphPanX = 0.0F;
   float m_graphPanY = 0.0F;
