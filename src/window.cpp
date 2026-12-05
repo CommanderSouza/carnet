@@ -888,6 +888,10 @@ void Window::loadSettings() {
       m_graphGrouped = json_object_get_boolean_member_with_default(object, "graphGroups", true);
       m_graphCloudsOn = json_object_get_boolean_member_with_default(object, "graphClouds", false);
       m_graphShade = json_object_get_boolean_member_with_default(object, "graphShade", true);
+      m_graphSpacing = static_cast<float>(
+          std::clamp(json_object_get_double_member_with_default(object, "graphSpacing", 1.0), 0.4, 3.0));
+      m_graphGroupSpacing = static_cast<float>(
+          std::clamp(json_object_get_double_member_with_default(object, "graphGroupSpacing", 0.3), 0.0, 1.0));
       sidebarWidth = static_cast<float>(json_object_get_int_member_with_default(object, "sidebarWidth", 240));
       rightWidth = static_cast<float>(json_object_get_int_member_with_default(object, "rightWidth", 270));
       m_rightOpen = json_object_get_boolean_member_with_default(object, "rightBar", false);
@@ -965,6 +969,8 @@ void Window::saveSettings() const {
   json_object_set_boolean_member(object, "graphGroups", m_graphGrouped);
   json_object_set_boolean_member(object, "graphClouds", m_graphCloudsOn);
   json_object_set_boolean_member(object, "graphShade", m_graphShade);
+  json_object_set_double_member(object, "graphSpacing", m_graphSpacing);
+  json_object_set_double_member(object, "graphGroupSpacing", m_graphGroupSpacing);
   json_object_set_int_member(object, "sidebarWidth", static_cast<gint64>(sidebarWidth));
   json_object_set_int_member(object, "rightWidth", static_cast<gint64>(rightWidth));
   json_object_set_boolean_member(object, "rightBar", m_rightOpen);

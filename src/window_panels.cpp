@@ -304,6 +304,11 @@ void Window::refreshRight() {
     }
   };
   const char* openHint = inGraph ? "Hover a note in the graph to see " : "Open a note to see ";
+  if (inGraph && !peeking) {
+    // The graph with no note hovered: nothing to describe.
+    m_surface.requestLayout();
+    return;
+  }
   const auto openRow = [this](std::string text, const char* glyph, std::string path, bool dim = false) {
     auto button = listRow(std::move(text), glyph, 0.0F, false, [this, path] {
       DeferredCall::callLater([this, path] { open(path); });

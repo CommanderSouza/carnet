@@ -3,6 +3,8 @@
 #include "core/deferred_call.h"
 #include "manual_layout.h"
 #include "ui/builders.h"
+#include "ui/controls/slider.h"
+#include "ui/controls/toggle.h"
 
 #include <algorithm>
 #include <cmath>
@@ -55,18 +57,18 @@ void Window::buildGraph() {
         const int hover = graphNodeAt(event.localX, event.localY);
         if (hover != m_graphHover) {
           m_graphHover = hover;
-          if (hover >= 0) {
-            // Show the hovered note in the right sidebar, once the pointer rests on it.
-            m_graphPeek = m_graphNodes[static_cast<std::size_t>(hover)].path;
-            if (m_rightOpen) {
-              m_peekTimer.start(std::chrono::milliseconds(150), [this] { refreshRight(); });
-            }
+          // The right sidebar shows the hovered note, and nothing when no note is hovered.
+          // The short delay skips the gaps and dots the pointer only crosses.
+          m_graphPeek = hover >= 0 ? m_graphNodes[static_cast<std::size_t>(hover)].path : std::string{};
+          if (m_rightOpen) {
+            m_peekTimer.start(std::chrono::milliseconds(150), [this] { refreshRight(); });
           }
           m_surface.requestLayout();
         }
       },
       .onPress = [this](const InputArea::PointerData& event) {
         if (event.pressed) {
+          m_graphPanel->setVisible(false);
           m_graphDragging = true;
           m_graphMoved = false;
           m_graphDragX = event.localX;
@@ -111,13 +113,50 @@ void Window::buildGraph() {
   layer->addChild(ui::button({.out = &m_graphDisplayButton, .text = "Display", .glyph = "adjustments",
                               .fontSize = Style::fontSizeBody, .glyphSize = Style::baseGlyphSize - 2.0F,
                               .controlHeight = Style::controlHeightSm, .variant = ButtonVariant::Ghost,
-                              .tooltip = "Folder groups, clouds and shading", .onClick = [this] {
-                                float x = 0.0F;
-                                float y = 0.0F;
-                                Node::absolutePosition(m_graphDisplayButton, x, y);
-                                openMenu(Menu::GraphDisplay, {}, x, y + m_graphDisplayButton->height());
+                              .tooltip = "Folder groups, clouds, shading and spacing", .onClick = [this] {
+                                m_graphPanel->setVisible(!m_graphPanel->visible());
+                                m_surface.requestLayout();
                               }}));
   m_graphDisplayButton->setZIndex(3);
+  // The Display panel, under its button: three switches and two spacing sliders.
+  auto panel = ui::column({.out = &m_graphPanel, .align = FlexAlign::Stretch, .gap = Style::spaceSm,
+                           .padding = Style::spaceMd, .fill = colorSpecFromRole(ColorRole::SurfaceContainerHigh),
+                           .styleRadius = Style::radiusLg});
+  m_graphPanel->setBorder(colorSpecFromRole(ColorRole::OnSurface, 0.08F), 1.0F);
+  const auto switchRow = [this](const char* text, bool& flag, bool regroup) {
+    auto row = ui::row({.align = FlexAlign::Center, .gap = Style::spaceMd});
+    row->addChild(ui::label({.text = text, .fontSize = Style::fontSizeBody,
+                             .color = colorSpecFromRole(ColorRole::OnSurface), .flexGrow = 1.0F}));
+    row->addChild(ui::toggle({.checked = flag, .onChange = [this, &flag, regroup](bool on) {
+                                flag = on;
+                                if (regroup) {
+                                  rebuildGraph(); // regroup and let the forces settle again
+                                }
+                                saveSettings();
+                                m_surface.requestLayout();
+                              }}));
+    return row;
+  };
+  const auto sliderRow = [this](const char* text, float& value, double low, double high) {
+    auto group = ui::column({.align = FlexAlign::Stretch, .gap = 2.0F});
+    group->addChild(ui::label({.text = text, .fontSize = Style::fontSizeCaption,
+                               .color = colorSpecFromRole(ColorRole::OnSurfaceVariant)}));
+    group->addChild(ui::slider({.minValue = low, .maxValue = high, .step = 0.05, .value = value,
+                                .onValueChanged = [this, &value](double chosen) {
+                                  value = static_cast<float>(chosen);
+                                  resettleGraph();
+                                },
+                                .onDragEnd = [this] { saveSettings(); }}));
+    return group;
+  };
+  m_graphPanel->addChild(switchRow("Group by folder", m_graphGrouped, true));
+  m_graphPanel->addChild(switchRow("Folder clouds", m_graphCloudsOn, false));
+  m_graphPanel->addChild(switchRow("Shade by links", m_graphShade, false));
+  m_graphPanel->addChild(sliderRow("Spacing", m_graphSpacing, 0.4, 3.0));
+  m_graphPanel->addChild(sliderRow("Group spacing", m_graphGroupSpacing, 0.0, 1.0));
+  m_graphPanel->setVisible(false);
+  m_graphPanel->setZIndex(4);
+  layer->addChild(std::move(panel));
   m_root->addChild(std::move(layer));
 }
 
@@ -153,6 +192,10 @@ void Window::rebuildGraph() {
     layer.removeChild(dot);
     layer.removeChild(label);
   }
+  for (Label* label : m_graphCloudLabels) {
+    layer.removeChild(label);
+  }
+  m_graphCloudLabels.clear();
   m_graphClouds.clear();
   m_graphLegend.clear();
   m_graphGroups.clear();
@@ -255,6 +298,13 @@ void Window::rebuildGraph() {
     label->setHitTestVisible(false);
     label->setZIndex(3);
     m_graphLegend.emplace_back(dot.get(), label.get());
+    // The same name above the group's cloud, in its colour.
+    auto above = ui::label({.text = label->text(), .fontSize = Style::fontSizeCaption,
+                            .fontWeight = FontWeight::SemiBold, .maxLines = 1});
+    above->setHitTestVisible(false);
+    above->setVisible(false);
+    m_graphCloudLabels.push_back(above.get());
+    layer.addChild(std::move(above));
     layer.addChild(std::move(dot));
     layer.addChild(std::move(label));
   }
@@ -262,6 +312,15 @@ void Window::rebuildGraph() {
   m_graphSteps = 0;
   m_graphTimer.startRepeating(std::chrono::milliseconds(16), [this] { stepGraph(); });
   m_surface.requestLayout();
+}
+
+void Window::resettleGraph() {
+  // Settle again from where the notes are, gently, after a spacing change.
+  if (m_graphNodes.empty()) {
+    return;
+  }
+  m_graphSteps = simulationSteps / 2;
+  m_graphTimer.startRepeating(std::chrono::milliseconds(16), [this] { stepGraph(); });
 }
 
 void Window::stepGraph() {
@@ -273,13 +332,19 @@ void Window::stepGraph() {
   const std::size_t count = m_graphNodes.size();
   std::vector<float> fx(count, 0.0F);
   std::vector<float> fy(count, 0.0F);
-  // Every pair pushes apart; links pull together; everything drifts to the middle.
+  // Every pair pushes apart, notes of different folders harder; links pull together;
+  // everything drifts to the middle.
+  const bool grouped = m_graphGrouped && m_graphGroups.size() > 1;
+  const float push = 9000.0F * m_graphSpacing;
+  const float apart = 1.0F + 4.0F * m_graphGroupSpacing;
+  const float rest = 90.0F * std::sqrt(m_graphSpacing);
   for (std::size_t i = 0; i < count; ++i) {
     for (std::size_t j = i + 1; j < count; ++j) {
       float dx = m_graphNodes[i].x - m_graphNodes[j].x;
       float dy = m_graphNodes[i].y - m_graphNodes[j].y;
       const float distance2 = std::max(dx * dx + dy * dy, 25.0F);
-      const float force = 9000.0F / distance2;
+      const float force =
+          push / distance2 * (grouped && m_graphNodes[i].group != m_graphNodes[j].group ? apart : 1.0F);
       const float distance = std::sqrt(distance2);
       dx /= distance;
       dy /= distance;
@@ -295,14 +360,14 @@ void Window::stepGraph() {
     const float dx = q.x - p.x;
     const float dy = q.y - p.y;
     const float distance = std::max(std::sqrt(dx * dx + dy * dy), 1.0F);
-    const float force = (distance - 90.0F) * 0.05F;
+    const float force = (distance - rest) * 0.05F;
     fx[static_cast<std::size_t>(a)] += dx / distance * force;
     fy[static_cast<std::size_t>(a)] += dy / distance * force;
     fx[static_cast<std::size_t>(b)] -= dx / distance * force;
     fy[static_cast<std::size_t>(b)] -= dy / distance * force;
   }
   // Notes of one folder drift towards their group's centre.
-  if (m_graphGrouped && m_graphGroups.size() > 1) {
+  if (grouped) {
     std::vector<float> cx(m_graphGroups.size(), 0.0F);
     std::vector<float> cy(m_graphGroups.size(), 0.0F);
     std::vector<int> members(m_graphGroups.size(), 0);
@@ -378,6 +443,12 @@ void Window::layoutGraph(Renderer& renderer, float x, float y, float width, floa
   const auto displaySize = m_graphDisplayButton->measure(renderer, {});
   m_graphDisplayButton->arrange(renderer, {Style::spaceMd + m_graphFolderButton->width() + Style::spaceSm, Style::spaceMd,
                                            displaySize.width, Style::controlHeightSm});
+  if (m_graphPanel->visible()) {
+    const float panelWidth = 240.0F;
+    const auto panelSize = m_graphPanel->measure(renderer, {panelWidth, height});
+    m_graphPanel->arrange(renderer, {m_graphDisplayButton->x(), Style::spaceMd + Style::controlHeightSm + 4.0F,
+                                     panelWidth, panelSize.height});
+  }
   const auto screen = [&](const GraphNode& node) {
     return std::pair{width / 2 + (node.x + m_graphPanX) * m_graphZoom, height / 2 + (node.y + m_graphPanY) * m_graphZoom};
   };
@@ -432,42 +503,77 @@ void Window::layoutGraph(Renderer& renderer, float x, float y, float width, floa
                                      node.label->height()});
     }
   }
-  // A light cloud behind each folder's notes, sized to reach its farthest note.
+  // A light cloud behind each folder's notes: a rounded box fitted to the group, turned along its
+  // longest direction, with the folder's name above it.
   const bool clouds = m_graphGrouped && m_graphCloudsOn && m_graphGroups.size() > 1;
   for (std::size_t g = 0; g < m_graphClouds.size(); ++g) {
     Box* cloud = m_graphClouds[g];
-    cloud->setVisible(clouds);
-    if (!clouds) {
-      continue;
-    }
-    float cx = 0.0F;
-    float cy = 0.0F;
-    int members = 0;
+    Label* name = m_graphCloudLabels[g];
+    std::vector<std::pair<float, float>> points;
+    float pad = 0.0F;
     for (const auto& node : m_graphNodes) {
       if (static_cast<std::size_t>(node.group) == g) {
-        const auto [sx, sy] = screen(node);
-        cx += sx;
-        cy += sy;
-        ++members;
+        points.push_back(screen(node));
+        pad = std::max(pad, dotRadius(node.degree) * m_graphZoom);
       }
     }
-    if (members == 0) {
-      cloud->setVisible(false);
+    cloud->setVisible(clouds && !points.empty());
+    name->setVisible(clouds && !points.empty());
+    if (!clouds || points.empty()) {
       continue;
     }
-    cx /= static_cast<float>(members);
-    cy /= static_cast<float>(members);
-    float reach = 0.0F;
-    for (const auto& node : m_graphNodes) {
-      if (static_cast<std::size_t>(node.group) == g) {
-        const auto [sx, sy] = screen(node);
-        reach = std::max(reach, std::hypot(sx - cx, sy - cy) + dotRadius(node.degree) * m_graphZoom);
-      }
+    float mx = 0.0F;
+    float my = 0.0F;
+    for (const auto& [px, py] : points) {
+      mx += px;
+      my += py;
     }
-    const float r = reach + 28.0F * m_graphZoom;
-    cloud->setFill(graphGroupColor(static_cast<int>(g), m_graphHover >= 0 ? 0.05F : 0.10F));
-    cloud->setRadius(r);
-    cloud->arrange(renderer, {cx - r, cy - r, 2 * r, 2 * r});
+    mx /= static_cast<float>(points.size());
+    my /= static_cast<float>(points.size());
+    float sxx = 0.0F;
+    float syy = 0.0F;
+    float sxy = 0.0F;
+    for (const auto& [px, py] : points) {
+      sxx += (px - mx) * (px - mx);
+      syy += (py - my) * (py - my);
+      sxy += (px - mx) * (py - my);
+    }
+    const float angle = points.size() > 1 ? 0.5F * std::atan2(2.0F * sxy, sxx - syy) : 0.0F;
+    const float ux = std::cos(angle);
+    const float uy = std::sin(angle);
+    float minU = 0.0F;
+    float maxU = 0.0F;
+    float minV = 0.0F;
+    float maxV = 0.0F;
+    float top = 1e9F;
+    for (const auto& [px, py] : points) {
+      const float u = (px - mx) * ux + (py - my) * uy;
+      const float v = -(px - mx) * uy + (py - my) * ux;
+      minU = std::min(minU, u);
+      maxU = std::max(maxU, u);
+      minV = std::min(minV, v);
+      maxV = std::max(maxV, v);
+      top = std::min(top, py);
+    }
+    pad += 18.0F * m_graphZoom;
+    const float w = maxU - minU + 2 * pad;
+    const float h = maxV - minV + 2 * pad;
+    const float cu = (minU + maxU) / 2;
+    const float cv = (minV + maxV) / 2;
+    const float cx = mx + cu * ux - cv * uy;
+    const float cy = my + cu * uy + cv * ux;
+    const bool quiet = m_graphHover >= 0;
+    cloud->setFill(graphGroupColor(static_cast<int>(g), quiet ? 0.05F : 0.12F));
+    cloud->setBorder(graphGroupColor(static_cast<int>(g), quiet ? 0.25F : 0.55F), 1.5F);
+    cloud->setRadius(std::min(std::min(w, h) / 2, 40.0F * m_graphZoom + 8.0F));
+    cloud->arrange(renderer, {cx - w / 2, cy - h / 2, w, h});
+    cloud->setRotation(angle);
+    // The name sits just above the cloud's highest point.
+    const float halfHeight = (std::abs(w * std::sin(angle)) + std::abs(h * std::cos(angle))) / 2;
+    name->setColor(graphGroupColor(static_cast<int>(g), quiet ? 0.4F : 1.0F));
+    name->measure(renderer);
+    name->arrange(renderer, {cx - name->width() / 2, std::min(cy - halfHeight, top - pad) - name->height() - 2.0F,
+                             name->width(), name->height()});
   }
   // The legend, top right: one coloured dot and name per folder.
   const bool legend = m_graphGrouped && m_graphGroups.size() > 1;

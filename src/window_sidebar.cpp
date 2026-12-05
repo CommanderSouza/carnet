@@ -26,9 +26,6 @@ enum MenuId {
   CardColorPrimary,
   CardColorSecondary,
   CardColorTertiary,
-  GraphGroups = 30,
-  GraphClouds,
-  GraphShade,
   OpenFolderVault = 50,
   ManageVaults,
   VaultBase = 100,
@@ -456,34 +453,10 @@ void Window::openMenu(Menu menu, std::string path, float x, float y) {
     });
     break;
   }
-  case Menu::GraphDisplay:
-    entries.push_back({.id = GraphGroups, .label = "Group by folder", .checkmark = true,
-                       .toggleState = m_graphGrouped ? 1 : 0, .glyph = "folders"});
-    entries.push_back({.id = GraphClouds, .label = "Folder clouds", .enabled = m_graphGrouped, .checkmark = true,
-                       .toggleState = m_graphCloudsOn ? 1 : 0, .glyph = "cloud"});
-    entries.push_back({.id = GraphShade, .label = "Shade by links", .checkmark = true,
-                       .toggleState = m_graphShade ? 1 : 0, .glyph = "affiliate"});
-    m_menu->setOnActivate([this](const ContextMenuControlEntry& entry) {
-      const int id = entry.id;
-      closeMenu();
-      DeferredCall::callLater([this, id] {
-        if (id == GraphGroups) {
-          m_graphGrouped = !m_graphGrouped;
-          rebuildGraph(); // regroup and let the forces settle again
-        } else if (id == GraphClouds) {
-          m_graphCloudsOn = !m_graphCloudsOn;
-        } else if (id == GraphShade) {
-          m_graphShade = !m_graphShade;
-        }
-        saveSettings();
-        m_surface.requestLayout();
-      });
-    });
-    break;
   case Menu::None:
   case Menu::Editor: return;
   }
-  if (menu != Menu::Vault && menu != Menu::Tabs && menu != Menu::Folders && menu != Menu::GraphDisplay) {
+  if (menu != Menu::Vault && menu != Menu::Tabs && menu != Menu::Folders) {
     m_menu->setOnActivate([this, path](const ContextMenuControlEntry& entry) {
       const int id = entry.id;
       closeMenu();

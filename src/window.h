@@ -76,7 +76,7 @@ private:
   enum class Panel { Files, Search, Bookmarks };
   enum class Mode { Edit, Read };
   enum class Dialog { None, Switcher, Commands, NewNote, Rename, NewFolder, Delete, Shortcuts, Settings, FontPicker, Vaults };
-  enum class Menu { None, Note, Tree, Vault, Tabs, Editor, Folders, GraphDisplay };
+  enum class Menu { None, Note, Tree, Vault, Tabs, Editor, Folders };
   enum class RightPanel { Backlinks, Outgoing, Tags, Properties, Outline };
   struct GraphNode {
     std::string path;
@@ -319,10 +319,15 @@ private:
   std::vector<std::string> m_graphGroups;
   std::vector<Box*> m_graphClouds;
   std::vector<std::pair<Box*, Label*>> m_graphLegend;
+  std::vector<Label*> m_graphCloudLabels;
   Button* m_graphDisplayButton = nullptr;
+  Flex* m_graphPanel = nullptr; // the Display panel: toggles and spacing sliders
   bool m_graphGrouped = true;
   bool m_graphCloudsOn = false;
   bool m_graphShade = true;
+  float m_graphSpacing = 1.0F;      // scales how hard notes push apart
+  float m_graphGroupSpacing = 0.3F; // extra push between notes of different folders
+  void resettleGraph();
   float m_graphZoom = 1.0F;
   float m_graphPanX = 0.0F;
   float m_graphPanY = 0.0F;

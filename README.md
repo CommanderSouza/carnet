@@ -36,12 +36,13 @@ the same vault works in Obsidian on a phone and in Carnet here:
 - **Right sidebar** (toggle at the top right): backlinks and unlinked mentions, outgoing links,
   all tags with counts, all properties, and the note's outline (click a heading to jump to it).
 - **Graph view** (ribbon or command palette): every note and the links between them. Drag to
-  pan, scroll to zoom, hover to light a note's neighbours, click to open it. The **Display** button sets three options:
+  pan, scroll to zoom, hover to light a note's neighbours, click to open it. The **Display** panel has three switches and two sliders:
   **Group by folder** gives each top-level folder its own colour (hues spread from the palette's
   tertiary), pulls its notes together and lists the folders top right; **Folder clouds** draws a
-  light disc in the folder's colour behind each group; **Shade by links** makes notes with more
-  links stronger. The hovered and open notes are primary. With the right sidebar open, hovering a note shows its backlinks,
-  links, outline, tags and properties there; the last hovered note stays until you hover another. The folder button at
+  light rounded shape in the folder's colour around each group, with its name above; **Shade by links** makes notes with more
+  links stronger; **Spacing** spreads all notes apart and **Group spacing** pushes the folders
+  apart from each other. The hovered and open notes are primary. With the right sidebar open, hovering a note shows its backlinks,
+  links, outline, tags and properties there; with no note hovered it stays empty. The folder button at
   the top left shows only one folder's notes.
 - **Edit / Reading** toggle (Ctrl+E): the editor shows the Markdown with colours; reading view
   renders headings, lists, clickable tasks, callouts, quotes, tables, code, properties and
