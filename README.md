@@ -2,8 +2,8 @@
 
 Carnet is a native Wayland notes app for the Noctalia desktop, laid out like Obsidian and
 working on the same vaults. A *carnet* is a notebook. The icon is a gold notebook with a ribbon
-bookmark on an indigo disc, alongside Lucarne, Lueur, Veilleuse, Rossignol, Clarté, Cadastre,
-Vigie, Sillage, Diapason, Gigogne and Luciole.
+bookmark on an indigo disc, alongside Lucarne, Lueur, Veilleuse, Rossignol, Clarté, Sillage,
+Gigogne and Luciole.
 
 ![Carnet](docs/screenshot.png)
 
@@ -47,6 +47,9 @@ the same vault works in Obsidian on a phone and in Carnet here:
   apart from each other. The options, zoom and position are remembered. The hovered and open notes are primary. With the right sidebar open, hovering a note shows its backlinks,
   links, outline, tags and properties there; with no note hovered it lists every note in view, and its filter finds notes by name or text (with the matching line); Tags and Properties then cover the whole vault. The folder button at
   the top left shows only one folder's notes.
+
+  ![Graph view](docs/graph.png)
+
 - **Edit / Reading** toggle (Ctrl+E): the editor shows the Markdown with colours; reading view
   renders headings, lists, clickable tasks, callouts, quotes, tables, code, properties and
   links. Right-click the text to copy a block, the block's Markdown or the whole note.
@@ -57,6 +60,9 @@ the same vault works in Obsidian on a phone and in Carnet here:
   palette's primary, secondary or tertiary colour (kept per vault). **Card size** makes a card Tall (30 lines instead of 10, long paragraphs uncut), Wide (two columns, handy for code and drawn tables) or Large (both); other cards keep packing around it. Hovering a card with the right
   sidebar open shows that note's backlinks, links, outline, tags and properties, and with no card hovered the sidebar lists every note, as in the graph. Both views remember their folder
   for each vault.
+
+  ![Cards View](docs/cards.png)
+
 - **Right-click in the editor**: add a link or an external link; Format (bold, italic,
   strikethrough, highlight, code, math, comment, clear); Paragraph (bullet, numbered and task
   lists, headings 1–6, body, quote); Insert (footnote, table, callout, rule, code and math

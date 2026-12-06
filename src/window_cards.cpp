@@ -8,7 +8,7 @@
 #include <glib.h>
 
 #include <algorithm>
-#include <cmath>
+#include <cctype>
 #include <linux/input-event-codes.h>
 
 namespace carnet {
@@ -86,6 +86,7 @@ std::vector<Excerpt> excerpt(std::string_view text, const md::Colors& colors, bo
     }
     Excerpt item;
     auto content = line;
+    std::string typeTitle;
     std::string prefix;
     if (code || boxDrawn(line)) {
       // Preformatted: keep the indentation and spacing; drop the backtick of a code span that
@@ -105,8 +106,28 @@ std::vector<Excerpt> excerpt(std::string_view text, const md::Colors& colors, bo
       out.push_back({.markup = md::escape(std::string(raw)), .columns = characters(raw)});
       continue;
     }
-    if (content.starts_with('#')) {
-      content = trimmed(content.substr(content.find_first_not_of('#')));
+    // A heading is one to six #s and a space; "#garden" alone on a line is a tag.
+    const auto hashes = content.find_first_not_of('#');
+    if (content.starts_with('#') && hashes <= 6 && (hashes == std::string_view::npos || content[hashes] == ' ')) {
+      content = hashes == std::string_view::npos ? std::string_view{} : trimmed(content.substr(hashes));
+      item.heading = true;
+    } else if (content.starts_with('>') && trimmed(content.substr(1)).starts_with("[!")) {
+      // A callout's first line shows its title (or its type), like a heading.
+      auto rest = trimmed(content.substr(1));
+      const auto close = rest.find(']');
+      auto type = rest.substr(2, close == std::string_view::npos ? std::string_view::npos : close - 2);
+      rest = close == std::string_view::npos ? std::string_view{} : rest.substr(close + 1);
+      if (rest.starts_with('-') || rest.starts_with('+')) {
+        rest.remove_prefix(1);
+      }
+      rest = trimmed(rest);
+      if (rest.empty() && !type.empty()) {
+        // No title: the type, capitalised as Obsidian shows it ("tip" reads "Tip").
+        typeTitle = std::string(type);
+        typeTitle[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(typeTitle[0])));
+        rest = typeTitle;
+      }
+      content = rest;
       item.heading = true;
     } else if (content.size() >= 5 && (content[0] == '-' || content[0] == '*') && content[1] == ' ' && content[2] == '['
                && content[4] == ']') {
@@ -118,6 +139,9 @@ std::vector<Excerpt> excerpt(std::string_view text, const md::Colors& colors, bo
       content = content.substr(2);
     } else if (content.starts_with('>')) {
       content = trimmed(content.substr(1));
+    }
+    if (item.heading && content.empty()) {
+      continue; // "#" or "##" alone
     }
     std::string markup;
     for (const auto& run : md::parseInline(content, colors)) {
