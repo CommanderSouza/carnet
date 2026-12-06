@@ -52,7 +52,7 @@ the same vault works in Obsidian on a phone and in Carnet here:
   like Google Keep, in as many columns as fit. Bookmarked notes sit in their own section on
   top, the rest follow from the most recently changed. A folder button and a text filter at the
   top; click a card to open it, right-click for the note menu, where **Card color** gives a card the
-  palette's primary, secondary or tertiary colour (kept per vault). **Card size** makes a card Tall (30 lines instead of 10), Wide (two columns, handy for code and drawn tables) or Large (both); other cards keep packing around it. Hovering a card with the right
+  palette's primary, secondary or tertiary colour (kept per vault). **Card size** makes a card Tall (30 lines instead of 10, long paragraphs uncut), Wide (two columns, handy for code and drawn tables) or Large (both); other cards keep packing around it. Hovering a card with the right
   sidebar open shows that note's backlinks, links, outline, tags and properties, and with no card hovered the sidebar lists every note, as in the graph. Both views remember their folder
   for each vault.
 - **Right-click in the editor**: add a link or an external link; Format (bold, italic,

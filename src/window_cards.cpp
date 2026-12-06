@@ -376,7 +376,7 @@ void Window::rebuildCards() {
                                    .fontWeight = line.heading ? FontWeight::SemiBold : FontWeight::Normal,
                                    .color = line.heading ? colorSpecFromRole(strong)
                                                          : colorSpecFromRole(soft, accent ? 0.85F : 1.0F),
-                                   .maxLines = 3, .ellipsize = TextEllipsize::End}));
+                                   .maxLines = tall ? 12 : 3, .ellipsize = TextEllipsize::End}));
         label->setUseMarkup(true);
         label->setText(line.markup);
         if (line.done) {
