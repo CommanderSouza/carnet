@@ -267,6 +267,7 @@ private:
   Flex* m_rightTools = nullptr;   // sort and filter, for the tags and properties panels
   Input* m_rightFilter = nullptr;
   Button* m_rightSort = nullptr;
+  bool m_rightAllNotes = false; // the graph or Cards View lists every note while none is hovered
   bool m_rightByCount = false;
   float m_tabWidth = 176.0F;      // shrinks as tabs are added
   Box* m_subFrame = nullptr;      // a submenu beside the menu

@@ -43,7 +43,7 @@ the same vault works in Obsidian on a phone and in Carnet here:
   light rounded shape in the folder's colour around each group, with its name above; **Shade by links** makes notes with more
   links stronger; **Spacing** spreads all notes apart and **Group spacing** pushes the folders
   apart from each other. The options, zoom and position are remembered. The hovered and open notes are primary. With the right sidebar open, hovering a note shows its backlinks,
-  links, outline, tags and properties there; with no note hovered it stays empty. The folder button at
+  links, outline, tags and properties there; with no note hovered it lists every note in view, and its filter finds notes by name or text (with the matching line); Tags and Properties then cover the whole vault. The folder button at
   the top left shows only one folder's notes.
 - **Edit / Reading** toggle (Ctrl+E): the editor shows the Markdown with colours; reading view
   renders headings, lists, clickable tasks, callouts, quotes, tables, code, properties and
@@ -53,7 +53,7 @@ the same vault works in Obsidian on a phone and in Carnet here:
   top, the rest follow from the most recently changed. A folder button and a text filter at the
   top; click a card to open it, right-click for the note menu, where **Card color** gives a card the
   palette's primary, secondary or tertiary colour (kept per vault). Hovering a card with the right
-  sidebar open shows that note's backlinks, links, outline, tags and properties. Both views remember their folder
+  sidebar open shows that note's backlinks, links, outline, tags and properties, and with no card hovered the sidebar lists every note, as in the graph. Both views remember their folder
   for each vault.
 - **Right-click in the editor**: add a link or an external link; Format (bold, italic,
   strikethrough, highlight, code, math, comment, clear); Paragraph (bullet, numbered and task

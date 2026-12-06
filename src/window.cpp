@@ -420,7 +420,7 @@ void Window::prepareFrame() {
   m_rightDivider->setVisible(rightSide > 0.5F);
   if (rightSide > 0.5F) {
     place(renderer, *m_rightBar, width - rightSide, headerHeight, rightSide, height - headerHeight);
-    const bool tools = m_rightPanel == RightPanel::Tags || m_rightPanel == RightPanel::Properties;
+    const bool tools = m_rightAllNotes || m_rightPanel == RightPanel::Tags || m_rightPanel == RightPanel::Properties;
     const float toolsHeight = tools ? 40.0F : 0.0F;
     m_rightTools->setVisible(tools);
     if (tools) {

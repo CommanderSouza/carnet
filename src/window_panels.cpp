@@ -297,8 +297,21 @@ void Window::refreshRight() {
   for (int i = 0; i < 5; ++i) {
     styleRow(*m_rightButtons[i], static_cast<int>(m_rightPanel) == i);
   }
-  m_rightSort->setGlyph(m_rightByCount ? "sort-descending-numbers" : "sort-ascending-letters");
-  m_rightSort->setTooltip(m_rightByCount ? "Sorted by use; click to sort by name" : "Sorted by name; click to sort by use");
+  // In the graph and Cards View, the panels describe the hovered note instead of the open tab.
+  const bool inGraph = !m_tabs.empty() && (tab().path == graphTab || tab().path == cardsTab);
+  const bool peeking = inGraph && !m_peekPath.empty() && m_vault->exists(m_peekPath);
+  // With no note hovered there, the note panels list every note the view shows instead.
+  const bool allNotes = inGraph && !peeking && m_rightPanel != RightPanel::Tags && m_rightPanel != RightPanel::Properties;
+  if (allNotes != m_rightAllNotes) {
+    m_rightAllNotes = allNotes;
+    m_surface.requestLayout();
+  }
+  m_rightSort->setGlyph(m_rightByCount ? (allNotes ? "sort-descending" : "sort-descending-numbers") : "sort-ascending-letters");
+  m_rightSort->setTooltip(allNotes ? (m_rightByCount ? "Recently changed first; click to sort by name"
+                                                     : "Sorted by name; click to sort by last change")
+                                   : (m_rightByCount ? "Sorted by use; click to sort by name"
+                                                     : "Sorted by name; click to sort by use"));
+  m_rightFilter->setPlaceholder(allNotes ? "Find a note by name or text…" : "Filter…");
   if (!m_rightOpen) {
     return;
   }
@@ -306,9 +319,6 @@ void Window::refreshRight() {
   while (!content.children().empty()) {
     content.removeChild(content.children().back().get());
   }
-  // In the graph and Cards View, the panels describe the hovered note instead of the open tab.
-  const bool inGraph = !m_tabs.empty() && (tab().path == graphTab || tab().path == cardsTab);
-  const bool peeking = inGraph && !m_peekPath.empty() && m_vault->exists(m_peekPath);
   const auto current = peeking ? m_peekPath : m_tabs.empty() ? std::string{} : tab().path;
   const bool noteOpen = !current.empty() && !specialTab(current);
   const auto textOf = [this](const std::string& path) -> std::string {
@@ -322,11 +332,6 @@ void Window::refreshRight() {
     }
   };
   const char* openHint = "Open a note to see ";
-  if (inGraph && !peeking) {
-    // The graph or Cards View with no note hovered: nothing to describe.
-    m_surface.requestLayout();
-    return;
-  }
   const auto openRow = [this](std::string text, const char* glyph, std::string path, bool dim = false) {
     auto button = listRow(std::move(text), glyph, 0.0F, false, [this, path] {
       DeferredCall::callLater([this, path] { open(path); });
@@ -349,6 +354,65 @@ void Window::refreshRight() {
     }
   };
 
+  if (allNotes) {
+    // Every note in the view's folder, matched by name or by text; a text match shows its line.
+    const auto& folder = tab().path == graphTab ? m_graphFolder : m_cardsFolder;
+    const auto inside = folder.empty() ? std::string{} : folder + "/";
+    const auto needle = folded(m_rightFilter->value());
+    struct Found {
+      std::string path;
+      std::string line;
+      std::int64_t modified = 0;
+    };
+    std::vector<Found> found;
+    for (const auto& entry : m_vault->entries()) {
+      if (entry.folder || !entry.kind.empty() || !entry.path.starts_with(inside)) {
+        continue;
+      }
+      Found item{entry.path, {}, m_vault->modified(entry.path)};
+      if (!needle.empty() && folded(entry.name).find(needle) == std::string::npos) {
+        // The first line that contains the text, for context.
+        const auto text = textOf(entry.path);
+        std::string line;
+        for (std::size_t start = 0; start < text.size();) {
+          const auto end = std::min(text.find('\n', start), text.size());
+          if (folded(std::string_view(text).substr(start, end - start)).find(needle) != std::string::npos) {
+            line = text.substr(start, end - start);
+            break;
+          }
+          start = end + 1;
+        }
+        if (line.empty()) {
+          continue;
+        }
+        const auto first = line.find_first_not_of(" \t-*>#");
+        item.line = first == std::string::npos ? line : line.substr(first);
+      }
+      found.push_back(std::move(item));
+    }
+    if (m_rightByCount) {
+      std::ranges::sort(found, std::greater{}, &Found::modified);
+    } else {
+      std::ranges::sort(found, {}, [](const Found& item) { return folded(noteName(item.path)); });
+    }
+    content.addChild(heading(needle.empty() ? "All notes" : "Matching notes", std::to_string(found.size())));
+    if (found.empty()) {
+      content.addChild(hint(needle.empty() ? "No notes here yet." : "No note matches."));
+    }
+    for (const auto& item : found) {
+      content.addChild(openRow(noteName(item.path), "file-text", item.path));
+      if (!item.line.empty()) {
+        const auto path = item.path;
+        auto row = listRow(item.line, nullptr, 22.0F, false, [this, path] {
+          DeferredCall::callLater([this, path] { open(path); });
+        });
+        row->setFontSize(Style::fontSizeCaption);
+        content.addChild(std::move(row));
+      }
+    }
+    m_surface.requestLayout();
+    return;
+  }
   if (peeking) {
     // Which note the panels describe; click it to open it.
     content.addChild(openRow(noteName(current), "eye", current));
