@@ -27,6 +27,10 @@ enum MenuId {
   CardColorPrimary,
   CardColorSecondary,
   CardColorTertiary,
+  CardSizeNormal = 30,
+  CardSizeTall,
+  CardSizeWide,
+  CardSizeLarge,
   OpenFolderVault = 50,
   ManageVaults,
   VaultBase = 100,
@@ -345,6 +349,17 @@ void Window::openMenu(Menu menu, std::string path, float x, float y) {
           entries.push_back({.id = id, .label = name, .radio = true, .toggleState = chosen == role ? 1 : 0,
                              .indicatorColor = colorSpecFromRole(role)});
         }
+        // And a size: more lines, two columns, or both.
+        const auto sized = m_cardSizes.find(path);
+        const auto size = sized != m_cardSizes.end() ? sized->second : CardSize::Normal;
+        entries.push_back({.label = "", .separator = true});
+        entries.push_back({.label = "Card size", .header = true});
+        for (const auto& [id, value, name] : {std::tuple{CardSizeNormal, CardSize::Normal, "Normal"},
+                                              std::tuple{CardSizeTall, CardSize::Tall, "Tall"},
+                                              std::tuple{CardSizeWide, CardSize::Wide, "Wide"},
+                                              std::tuple{CardSizeLarge, CardSize::Large, "Large"}}) {
+          entries.push_back({.id = id, .label = name, .radio = true, .toggleState = size == value ? 1 : 0});
+        }
       }
     }
     if (!path.empty()) {
@@ -517,6 +532,18 @@ void Window::openMenu(Menu menu, std::string path, float x, float y) {
             m_cardColors[path] = id == CardColorPrimary     ? ColorRole::Primary
                                  : id == CardColorSecondary ? ColorRole::Secondary
                                                             : ColorRole::Tertiary;
+          }
+          saveSettings();
+          rebuildCards();
+          break;
+        case CardSizeNormal:
+        case CardSizeTall:
+        case CardSizeWide:
+        case CardSizeLarge:
+          if (id == CardSizeNormal) {
+            m_cardSizes.erase(path);
+          } else {
+            m_cardSizes[path] = id == CardSizeTall ? CardSize::Tall : id == CardSizeWide ? CardSize::Wide : CardSize::Large;
           }
           saveSettings();
           rebuildCards();

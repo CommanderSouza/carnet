@@ -45,6 +45,10 @@ void styleRow(Button& button, bool selected);
 // Card colours as saved in the settings: "primary", "secondary" or "tertiary".
 std::optional<ColorRole> cardColorFromName(std::string_view name);
 const char* cardColorName(ColorRole role);
+// How much room a card takes in Cards View: more lines (tall), two columns (wide), or both.
+enum class CardSize { Normal, Tall, Wide, Large };
+std::optional<CardSize> cardSizeFromName(std::string_view name);
+const char* cardSizeName(CardSize size);
 // A sidebar list row; `rightClick` gets the pointer position.
 std::unique_ptr<Button> listRow(std::string text, const char* glyph, float indent, bool selected,
                                 std::function<void()> click, std::function<void(float, float)> rightClick = nullptr);
@@ -296,6 +300,7 @@ private:
   std::string m_cardsFolder;
   // Card colors by note path: a palette accent role (Primary, Secondary or Tertiary).
   std::map<std::string, ColorRole> m_cardColors;
+  std::map<std::string, CardSize> m_cardSizes;
   Button* m_cardsFolderButton = nullptr;
   std::string m_graphFolder;
   Button* m_graphFolderButton = nullptr;

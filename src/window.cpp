@@ -750,6 +750,7 @@ void Window::openVault(const fs::path& root) {
   m_cardsFolder.clear();
   m_graphFolder.clear();
   m_cardColors.clear();
+  m_cardSizes.clear();
   if (JsonParser* parser = json_parser_new(); json_parser_load_from_file(parser, settingsFile().c_str(), nullptr)) {
     JsonNode* node = json_parser_get_root(parser);
     JsonObject* object = node && JSON_NODE_HOLDS_OBJECT(node) ? json_node_get_object(node) : nullptr;
@@ -780,6 +781,18 @@ void Window::openVault(const fs::path& root) {
           const auto role = cardColorFromName(json_object_get_string_member_with_default(colors, path, ""));
           if (role && m_vault->exists(path)) {
             m_cardColors[path] = *role;
+          }
+        }
+        g_list_free(members);
+      }
+      if (json_object_has_member(session, "cardSizes")) {
+        JsonObject* sizes = json_object_get_object_member(session, "cardSizes");
+        GList* members = sizes ? json_object_get_members(sizes) : nullptr;
+        for (GList* item = members; item; item = item->next) {
+          const auto* path = static_cast<const char*>(item->data);
+          const auto size = cardSizeFromName(json_object_get_string_member_with_default(sizes, path, ""));
+          if (size && m_vault->exists(path)) {
+            m_cardSizes[path] = *size;
           }
         }
         g_list_free(members);
@@ -964,6 +977,11 @@ void Window::saveSettings() const {
     json_object_set_string_member(cardColors, path.c_str(), cardColorName(role));
   }
   json_object_set_object_member(session, "cardColors", cardColors);
+  JsonObject* cardSizes = json_object_new();
+  for (const auto& [path, size] : m_cardSizes) {
+    json_object_set_string_member(cardSizes, path.c_str(), cardSizeName(size));
+  }
+  json_object_set_object_member(session, "cardSizes", cardSizes);
   json_object_set_boolean_member(session, "noteReading", m_noteMode == Mode::Read);
   json_object_set_object_member(sessions, m_vault->root().c_str(), session);
 

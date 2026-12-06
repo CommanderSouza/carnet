@@ -17,6 +17,7 @@ namespace {
 constexpr float cardMinWidth = 230.0F;
 constexpr float cardGap = 12.0F;
 constexpr std::size_t excerptLines = 10;
+constexpr std::size_t tallExcerptLines = 30;
 
 std::string folded(std::string_view text) {
   gchar* value = g_utf8_casefold(text.data(), static_cast<gssize>(text.size()));
@@ -62,7 +63,7 @@ bool boxDrawn(std::string_view line) {
   return false;
 }
 
-std::vector<Excerpt> excerpt(std::string_view text, const md::Colors& colors, bool& more) {
+std::vector<Excerpt> excerpt(std::string_view text, const md::Colors& colors, bool& more, std::size_t limit) {
   std::vector<Excerpt> out;
   const auto body = text.substr(md::frontmatterEnd(text));
   bool code = false;
@@ -79,7 +80,7 @@ std::vector<Excerpt> excerpt(std::string_view text, const md::Colors& colors, bo
     if (line.empty() || line == "---") {
       continue;
     }
-    if (out.size() == excerptLines) {
+    if (out.size() == limit) {
       more = true;
       break;
     }
@@ -158,6 +159,22 @@ std::optional<ColorRole> cardColorFromName(std::string_view name) {
     return ColorRole::Tertiary;
   }
   return std::nullopt;
+}
+
+std::optional<CardSize> cardSizeFromName(std::string_view name) {
+  if (name == "tall") return CardSize::Tall;
+  if (name == "wide") return CardSize::Wide;
+  if (name == "large") return CardSize::Large;
+  return std::nullopt;
+}
+
+const char* cardSizeName(CardSize size) {
+  switch (size) {
+  case CardSize::Tall: return "tall";
+  case CardSize::Wide: return "wide";
+  case CardSize::Large: return "large";
+  default: return "normal";
+  }
 }
 
 const char* cardColorName(ColorRole role) {
@@ -270,20 +287,53 @@ void Window::rebuildCards() {
       content.addChild(ui::label({.text = title, .fontSize = Style::fontSizeCaption, .fontWeight = FontWeight::SemiBold,
                                   .color = colorSpecFromRole(ColorRole::OnSurfaceVariant)}));
     }
-    // Masonry: columns side by side, each card going to the shortest column so far.
-    auto row = ui::row({.align = FlexAlign::Start, .gap = cardGap});
-    std::vector<Flex*> columns;
-    std::vector<float> heights(static_cast<std::size_t>(m_cardColumns), 0.0F);
-    for (int c = 0; c < m_cardColumns; ++c) {
-      Flex* column = nullptr;
-      row->addChild(ui::column({.out = &column, .align = FlexAlign::Stretch, .gap = cardGap, .flexGrow = 1.0F}));
-      columns.push_back(column);
-    }
+    // Masonry in bands: columns side by side, each card going to the shortest column so far. A
+    // wide card starts a band where it spans two columns; under it, two columns of their own join
+    // the band's others, so normal cards keep packing around it.
+    const float columnWidth = (std::max(1.0F, m_cardsScroll->width()) - 2 * Style::spaceLg
+                               - static_cast<float>(m_cardColumns - 1) * cardGap) / static_cast<float>(m_cardColumns);
+    std::vector<Flex*> slots;
+    std::vector<float> heights;
+    Flex* wideSlot = nullptr;
+    bool band = false;
+    const auto newBand = [&](bool wide) {
+      Flex* row = nullptr;
+      auto made = ui::row({.out = &row, .align = FlexAlign::Start, .gap = cardGap});
+      slots.clear();
+      heights.clear();
+      wideSlot = nullptr;
+      if (wide) {
+        row->addChild(ui::column({.out = &wideSlot, .align = FlexAlign::Stretch, .gap = cardGap, .flexGrow = 2.0F}));
+      }
+      for (int c = 0; c < m_cardColumns - (wide ? 2 : 0); ++c) {
+        Flex* column = nullptr;
+        row->addChild(ui::column({.out = &column, .align = FlexAlign::Stretch, .gap = cardGap, .flexGrow = 1.0F}));
+        slots.push_back(column);
+        heights.push_back(0.0F);
+      }
+      content.addChild(std::move(made));
+      band = true;
+    };
     for (const auto* card : list) {
+      const auto sized = m_cardSizes.find(card->path);
+      const auto size = sized != m_cardSizes.end() ? sized->second : CardSize::Normal;
+      const bool wide = m_cardColumns >= 2 && (size == CardSize::Wide || size == CardSize::Large);
+      const bool tall = size == CardSize::Tall || size == CardSize::Large;
       bool more = false;
-      const auto lines = excerpt(card->text, palette, more);
-      const auto target = static_cast<std::size_t>(std::ranges::min_element(heights) - heights.begin());
-      heights[target] += 56.0F + static_cast<float>(lines.size()) * 21.0F;
+      const auto lines = excerpt(card->text, palette, more, tall ? tallExcerptLines : excerptLines);
+      const float estimate = 56.0F + static_cast<float>(lines.size()) * 21.0F;
+      Flex* target = nullptr;
+      if (wide) {
+        newBand(true);
+        target = wideSlot;
+      } else {
+        if (!band) {
+          newBand(false);
+        }
+        const auto shortest = static_cast<std::size_t>(std::ranges::min_element(heights) - heights.begin());
+        heights[shortest] += estimate;
+        target = slots[shortest];
+      }
 
       // A coloured card takes its accent's container fill and text; the others stay neutral.
       const auto colored = m_cardColors.find(card->path);
@@ -308,9 +358,7 @@ void Window::rebuildCards() {
       for (const auto& line : lines) {
         widest = std::max(widest, line.columns);
       }
-      const float cardWidth = (std::max(1.0F, m_cardsScroll->width()) - 2 * Style::spaceLg
-                               - static_cast<float>(m_cardColumns - 1) * cardGap) / static_cast<float>(m_cardColumns)
-                              - 2 * Style::spaceMd;
+      const float cardWidth = (wide ? 2 * columnWidth + cardGap : columnWidth) - 2 * Style::spaceMd;
       const float preSize = widest == 0 ? 0.0F
                                         : std::clamp(cardWidth / (0.6F * static_cast<float>(widest)), 7.0F,
                                                      Style::fontSizeCaption + 1.0F);
@@ -374,9 +422,19 @@ void Window::rebuildCards() {
       }));
       area->setParticipatesInLayout(false);
       m_cardAreas.emplace_back(box, area);
-      columns[target]->addChild(std::move(frame));
+      target->addChild(std::move(frame));
+      if (wide) {
+        // Two columns under the wide card, starting at its (estimated) height.
+        Flex* under = nullptr;
+        wideSlot->addChild(ui::row({.out = &under, .align = FlexAlign::Start, .gap = cardGap}));
+        for (int c = 0; c < 2; ++c) {
+          Flex* column = nullptr;
+          under->addChild(ui::column({.out = &column, .align = FlexAlign::Stretch, .gap = cardGap, .flexGrow = 1.0F}));
+          slots.push_back(column);
+          heights.push_back(estimate + cardGap);
+        }
+      }
     }
-    content.addChild(std::move(row));
   };
   section("Bookmarked", pinned, true);
   section("Others", others, !pinned.empty());
