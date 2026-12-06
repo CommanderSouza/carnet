@@ -38,7 +38,29 @@ struct Excerpt {
   std::string markup;
   bool heading = false;
   bool done = false;
+  int columns = 0; // a preformatted line (code or a box-drawn table): its width in characters
 };
+
+// Characters in a UTF-8 line, for sizing monospace text.
+int characters(std::string_view text) {
+  int count = 0;
+  for (const unsigned char c : text) {
+    count += (c & 0xC0) != 0x80;
+  }
+  return count;
+}
+
+// Box-drawing characters (U+2500 to U+257F) mark a hand-drawn table or diagram.
+bool boxDrawn(std::string_view line) {
+  for (std::size_t i = 0; i + 2 < line.size(); ++i) {
+    const auto a = static_cast<unsigned char>(line[i]);
+    const auto b = static_cast<unsigned char>(line[i + 1]);
+    if (a == 0xE2 && (b == 0x94 || b == 0x95)) {
+      return true;
+    }
+  }
+  return false;
+}
 
 std::vector<Excerpt> excerpt(std::string_view text, const md::Colors& colors, bool& more) {
   std::vector<Excerpt> out;
@@ -47,7 +69,8 @@ std::vector<Excerpt> excerpt(std::string_view text, const md::Colors& colors, bo
   more = false;
   for (std::size_t start = 0; start < body.size();) {
     const auto end = std::min(body.find('\n', start), body.size());
-    const auto line = trimmed(body.substr(start, end - start));
+    auto raw = body.substr(start, end - start);
+    const auto line = trimmed(raw);
     start = end + 1;
     if (line.starts_with("```")) {
       code = !code;
@@ -63,8 +86,22 @@ std::vector<Excerpt> excerpt(std::string_view text, const md::Colors& colors, bo
     Excerpt item;
     auto content = line;
     std::string prefix;
-    if (code) {
-      out.push_back({"<span font_family=\"monospace\">" + md::escape(line) + "</span>"});
+    if (code || boxDrawn(line)) {
+      // Preformatted: keep the indentation and spacing; drop the backtick of a code span that
+      // wraps the whole drawing, which the line-by-line excerpt cannot pair.
+      while (!raw.empty() && (raw.back() == ' ' || raw.back() == '\t' || raw.back() == '\r')) {
+        raw.remove_suffix(1);
+      }
+      if (!code && std::ranges::count(raw, '`') == 1) {
+        const auto tick = raw.find('`');
+        if (raw.find_first_not_of(" \t") == tick || tick + 1 == raw.size()) {
+          std::string cleaned(raw);
+          cleaned.erase(tick, 1);
+          out.push_back({.markup = md::escape(cleaned), .columns = characters(cleaned)});
+          continue;
+        }
+      }
+      out.push_back({.markup = md::escape(std::string(raw)), .columns = characters(raw)});
       continue;
     }
     if (content.starts_with('#')) {
@@ -265,8 +302,28 @@ void Window::rebuildCards() {
       frame->addChild(ui::label({.text = noteName(card->path), .fontSize = Style::fontSizeBody + 1.0F,
                                  .fontWeight = FontWeight::SemiBold, .color = colorSpecFromRole(strong),
                                  .maxLines = 2, .ellipsize = TextEllipsize::End}));
+      // Preformatted lines share one monospace size, small enough for the widest to fit the card
+      // (a monospace character is about 0.6 of the font size), but not below a readable minimum.
+      int widest = 0;
+      for (const auto& line : lines) {
+        widest = std::max(widest, line.columns);
+      }
+      const float cardWidth = (std::max(1.0F, m_cardsScroll->width()) - 2 * Style::spaceLg
+                               - static_cast<float>(m_cardColumns - 1) * cardGap) / static_cast<float>(m_cardColumns)
+                              - 2 * Style::spaceMd;
+      const float preSize = widest == 0 ? 0.0F
+                                        : std::clamp(cardWidth / (0.6F * static_cast<float>(widest)), 7.0F,
+                                                     Style::fontSizeCaption + 1.0F);
       for (const auto& line : lines) {
         Label* label = nullptr;
+        if (line.columns > 0) {
+          frame->addChild(ui::label({.out = &label, .fontSize = preSize,
+                                     .color = colorSpecFromRole(soft, accent ? 0.85F : 1.0F),
+                                     .maxLines = 1, .ellipsize = TextEllipsize::End}));
+          label->setUseMarkup(true);
+          label->setText("<span font_family=\"monospace\">" + line.markup + "</span>");
+          continue;
+        }
         frame->addChild(ui::label({.out = &label, .fontSize = Style::fontSizeCaption + 1.0F,
                                    .fontWeight = line.heading ? FontWeight::SemiBold : FontWeight::Normal,
                                    .color = line.heading ? colorSpecFromRole(strong)
