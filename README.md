@@ -46,12 +46,13 @@ the same vault works in Obsidian on a phone and in Carnet here:
   the top left shows only one folder's notes.
 - **Edit / Reading** toggle (Ctrl+E): the editor shows the Markdown with colours; reading view
   renders headings, lists, clickable tasks, callouts, quotes, tables, code, properties and
-  links.
+  links. Right-click the text to copy a block, the block's Markdown or the whole note.
 - **Cards View** (ribbon or command palette): every note as a card with its title and first lines,
   like Google Keep, in as many columns as fit. Bookmarked notes sit in their own section on
   top, the rest follow from the most recently changed. A folder button and a text filter at the
   top; click a card to open it, right-click for the note menu, where **Card color** gives a card the
-  palette's primary, secondary or tertiary colour (kept per vault). Both views remember their folder
+  palette's primary, secondary or tertiary colour (kept per vault). Hovering a card with the right
+  sidebar open shows that note's backlinks, links, outline, tags and properties. Both views remember their folder
   for each vault.
 - **Right-click in the editor**: add a link or an external link; Format (bold, italic,
   strikethrough, highlight, code, math, comment, clear); Paragraph (bullet, numbered and task

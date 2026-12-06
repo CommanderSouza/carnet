@@ -4,6 +4,7 @@
 #include "manual_layout.h"
 #include "ui/builders.h"
 #include "ui/controls/context_menu.h"
+#include "core/text_clipboard.h"
 #include "ui/controls/input.h"
 
 #include <gio/gio.h>
@@ -453,10 +454,41 @@ void Window::openMenu(Menu menu, std::string path, float x, float y) {
     });
     break;
   }
+  case Menu::Reader: {
+    // Copying from the reading view: the block under the pointer, or the whole note.
+    const bool block = m_readerMenuBlock >= 0 && static_cast<std::size_t>(m_readerMenuBlock) < m_readerBlocks.size();
+    entries.push_back({.id = 1, .label = "Copy text", .enabled = block, .glyph = "copy"});
+    entries.push_back({.id = 2, .label = "Copy as Markdown", .enabled = block, .glyph = "markdown"});
+    entries.push_back({.label = "", .separator = true});
+    entries.push_back({.id = 3, .label = "Copy whole note", .glyph = "file-text"});
+    m_menu->setOnActivate([this](const ContextMenuControlEntry& entry) {
+      const int id = entry.id;
+      closeMenu();
+      auto* clipboard = Input::textClipboard();
+      if (!clipboard) {
+        return;
+      }
+      std::string text;
+      if (id == 3) {
+        text = note(tab().path).text;
+      } else if (m_readerMenuBlock >= 0 && static_cast<std::size_t>(m_readerMenuBlock) < m_readerBlocks.size()) {
+        const auto& chosen = m_readerBlocks[static_cast<std::size_t>(m_readerMenuBlock)];
+        text = id == 1 ? chosen.plain : chosen.source;
+      }
+      while (!text.empty() && text.back() == '\n') {
+        text.pop_back();
+      }
+      if (!text.empty()) {
+        clipboard->setClipboardText(std::move(text));
+        showNotice("Copied.");
+      }
+    });
+    break;
+  }
   case Menu::None:
   case Menu::Editor: return;
   }
-  if (menu != Menu::Vault && menu != Menu::Tabs && menu != Menu::Folders) {
+  if (menu != Menu::Vault && menu != Menu::Tabs && menu != Menu::Folders && menu != Menu::Reader) {
     m_menu->setOnActivate([this, path](const ContextMenuControlEntry& entry) {
       const int id = entry.id;
       closeMenu();

@@ -6,12 +6,53 @@
 #include "ui/controls/input.h"
 
 #include <gio/gio.h>
+#include <linux/input-event-codes.h>
 
 #include <algorithm>
 #include <format>
 
 namespace carnet {
 namespace {
+
+std::string plainText(std::string_view markup);
+
+// What a reading view block says, as plain text, for "Copy text".
+std::string blockText(const md::Block& block) {
+  const auto runsText = [](const std::vector<md::Run>& runs) {
+    std::string out;
+    for (const auto& run : runs) {
+      out += plainText(run.markup);
+    }
+    return out;
+  };
+  switch (block.kind) {
+  case md::Block::Kind::ListItem: {
+    std::string prefix(static_cast<std::size_t>(block.level) * 2, ' ');
+    prefix += block.task >= 0 ? (block.task == 1 ? "☑ " : "☐ ") : block.marker == "•" ? "• " : block.marker + " ";
+    return prefix + runsText(block.runs);
+  }
+  case md::Block::Kind::Callout: return block.title + (block.runs.empty() ? "" : "\n" + runsText(block.runs));
+  case md::Block::Kind::Code: return block.code;
+  case md::Block::Kind::Table: {
+    std::string out;
+    for (const auto& row : block.rows) {
+      for (std::size_t c = 0; c < row.size(); ++c) {
+        out += (c ? "\t" : "") + runsText(row[c]);
+      }
+      out += "\n";
+    }
+    return out;
+  }
+  case md::Block::Kind::Properties: {
+    std::string out;
+    for (const auto& [key, value] : block.properties) {
+      out += key + ": " + value + "\n";
+    }
+    return out;
+  }
+  default: return runsText(block.runs);
+  }
+}
 
 // Visible text of a small piece of our own markup: tags dropped, entities decoded.
 std::string plainText(std::string_view markup) {
@@ -443,7 +484,52 @@ void Window::rebuildReader() {
     content.removeChild(content.children().back().get());
   }
   m_headings.clear();
+  m_readerBlocks.clear();
   const auto& text = note(tab().path).text;
+  // Underneath everything: a right-click anywhere on the text offers to copy it. Links and
+  // checkboxes keep their own clicks, as they sit above.
+  content.addChild(ui::inputArea({
+      .out = &m_readerArea, .acceptedButtons = InputArea::buttonMask(BTN_RIGHT),
+      .onPress = [this](const InputArea::PointerData& event) {
+        if (!event.pressed) {
+          return;
+        }
+        m_readerMenuBlock = -1;
+        for (std::size_t i = 0; i < m_readerBlocks.size(); ++i) {
+          float x = 0.0F;
+          float y = 0.0F;
+          Node::absolutePosition(m_readerBlocks[i].node, x, y);
+          if (event.sceneY >= y - 4.0F && event.sceneY <= y + m_readerBlocks[i].node->height() + 4.0F) {
+            m_readerMenuBlock = static_cast<int>(i);
+            break;
+          }
+        }
+        const float x = event.sceneX;
+        const float y = event.sceneY;
+        DeferredCall::callLater([this, x, y] { openMenu(Menu::Reader, {}, x, y); });
+      },
+  }));
+  m_readerArea->setParticipatesInLayout(false);
+  // Each block's Markdown runs from its first line to the line before the next block.
+  std::vector<std::string_view> lines;
+  for (std::size_t start = 0; start <= text.size();) {
+    const auto end = std::min(text.find('\n', start), text.size());
+    lines.push_back(std::string_view(text).substr(start, end - start));
+    start = end + 1;
+  }
+  const auto blocks = md::parse(text, colors());
+  const auto sourceOf = [&](std::size_t index) {
+    const auto first = static_cast<std::size_t>(std::max(blocks[index].line, 0));
+    auto last = index + 1 < blocks.size() ? static_cast<std::size_t>(blocks[index + 1].line) : lines.size();
+    while (last > first + 1 && (last - 1 >= lines.size() || lines[last - 1].find_first_not_of(" \t\r") == std::string_view::npos)) {
+      --last;
+    }
+    std::string out;
+    for (auto i = first; i < last && i < lines.size(); ++i) {
+      out += std::string(lines[i]) + "\n";
+    }
+    return out;
+  };
   // The note name as a title, like Obsidian's inline title.
   Label* title = nullptr;
   content.addChild(ui::label({.out = &title, .text = noteName(tab().path), .fontSize = m_readingSize * 1.4F,
@@ -454,18 +540,24 @@ void Window::rebuildReader() {
   }
   // Consecutive list items share a tight group, so lists read as one block, like Obsidian's.
   Flex* list = nullptr;
-  for (const auto& block : md::parse(text, colors())) {
+  for (std::size_t index = 0; index < blocks.size(); ++index) {
+    const auto& block = blocks[index];
     if (block.kind != md::Block::Kind::ListItem) {
       list = nullptr;
       addBlock(content, block);
+      if (!content.children().empty()) {
+        m_readerBlocks.push_back({content.children().back().get(), blockText(block), sourceOf(index)});
+      }
       continue;
     }
     if (!list) {
-      auto group = ui::column({.align = FlexAlign::Stretch, .gap = 0.0F});
+      // Room between items, so each one reads as its own.
+      auto group = ui::column({.align = FlexAlign::Stretch, .gap = std::round(m_readingSize * 0.6F)});
       list = group.get();
       content.addChild(std::move(group));
     }
     addBlock(*list, block);
+    m_readerBlocks.push_back({list->children().back().get(), blockText(block), sourceOf(index)});
   }
   m_reader->setScrollOffset(0.0F);
   m_surface.requestLayout();
@@ -538,13 +630,18 @@ void Window::addBlock(Flex& parent, const md::Block& block) {
   }
   case md::Block::Kind::Paragraph: addRuns(parent, block.runs, body, false, ColorRole::OnSurface); break;
   case md::Block::Kind::ListItem: {
-    auto line = ui::row({.align = FlexAlign::Center, .gap = Style::spaceSm});
+    // The marker sits beside the item's first line, not the middle of a long item.
+    const bool links = std::ranges::any_of(block.runs, [](const md::Run& run) { return run.kind != md::Run::Kind::Text; });
+    const float firstLine = links ? body + 10.0F : std::round(body * 1.32F);
+    auto line = ui::row({.align = FlexAlign::Start, .gap = Style::spaceSm});
     if (block.level > 0) {
       line->addChild(ui::label({.text = "", .width = static_cast<float>(block.level) * 24.0F}));
     }
+    auto mark = ui::column({.align = FlexAlign::Center, .justify = FlexJustify::Center, .width = 20.0F,
+                            .height = firstLine});
     if (block.task >= 0) {
       const int source = block.line;
-      line->addChild(ui::checkbox({.checked = block.task == 1, .scale = 0.62F, .onChange = [this, source](bool) {
+      mark->addChild(ui::checkbox({.checked = block.task == 1, .scale = 0.62F, .onChange = [this, source](bool) {
                                      DeferredCall::callLater([this, source] {
                                        auto& state = note(tab().path);
                                        state.text = md::toggleTask(state.text, source);
@@ -554,11 +651,20 @@ void Window::addBlock(Flex& parent, const md::Block& block) {
                                        updateStatus();
                                      });
                                    }}));
+    } else if (block.marker == "•") {
+      // A clear dot in the accent colour; nested items get a ring.
+      const float size = std::round(body * 0.5F);
+      auto dot = ui::box({.fill = block.level % 2 == 0 ? colorSpecFromRole(ColorRole::Primary, 0.9F) : clearColorSpec(),
+                          .styleRadius = size / 2, .width = size, .height = size});
+      if (block.level % 2 == 1) {
+        dot->setBorder(colorSpecFromRole(ColorRole::Primary, 0.9F), 1.5F);
+      }
+      mark->addChild(std::move(dot));
     } else {
-      line->addChild(ui::label({.text = block.marker, .fontSize = body,
-                                .color = colorSpecFromRole(ColorRole::OnSurfaceVariant), .width = 18.0F,
-                                .textAlign = TextAlign::Center}));
+      mark->addChild(ui::label({.text = block.marker, .fontSize = body, .fontWeight = FontWeight::SemiBold,
+                                .color = colorSpecFromRole(ColorRole::Primary, 0.9F)}));
     }
+    line->addChild(std::move(mark));
     auto content = ui::column({.align = FlexAlign::Stretch, .flexGrow = 1.0F});
     addRuns(*content, block.runs, body, false, block.task == 1 ? ColorRole::OnSurfaceVariant : ColorRole::OnSurface);
     line->addChild(std::move(content));

@@ -450,6 +450,11 @@ void Window::prepareFrame() {
   m_reader->content()->setPadding(0.0F, sidePad - Style::spaceSm, 0.0F, sidePad - Style::spaceSm);
   place(renderer, *m_reader, left, bodyTop, mainWidth, bodyHeight);
   m_reader->setFrameSize(mainWidth, bodyHeight);
+  if (m_readerArea) {
+    // The right-click area covers the whole note, however long.
+    const auto* content = m_reader->content();
+    m_readerArea->arrange(renderer, {0, 0, content->width(), std::max(content->height(), bodyHeight)});
+  }
   // Resize handles on the inner edge of each open sidebar, once it has finished sliding.
   {
     const float edges[2] = {left, width - rightSide};

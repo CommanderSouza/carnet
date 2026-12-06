@@ -59,10 +59,7 @@ void Window::buildGraph() {
           m_graphHover = hover;
           // The right sidebar shows the hovered note, and nothing when no note is hovered.
           // The short delay skips the gaps and dots the pointer only crosses.
-          m_graphPeek = hover >= 0 ? m_graphNodes[static_cast<std::size_t>(hover)].path : std::string{};
-          if (m_rightOpen) {
-            m_peekTimer.start(std::chrono::milliseconds(150), [this] { refreshRight(); });
-          }
+          peek(hover >= 0 ? m_graphNodes[static_cast<std::size_t>(hover)].path : std::string{});
           m_surface.requestLayout();
         }
       },
@@ -312,6 +309,14 @@ void Window::rebuildGraph() {
   m_graphSteps = 0;
   m_graphTimer.startRepeating(std::chrono::milliseconds(16), [this] { stepGraph(); });
   m_surface.requestLayout();
+}
+
+void Window::peek(std::string path) {
+  // The right sidebar follows the hovered note; the short delay skips what the pointer only crosses.
+  m_peekPath = std::move(path);
+  if (m_rightOpen) {
+    m_peekTimer.start(std::chrono::milliseconds(150), [this] { refreshRight(); });
+  }
 }
 
 void Window::resettleGraph() {

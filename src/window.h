@@ -76,7 +76,7 @@ private:
   enum class Panel { Files, Search, Bookmarks };
   enum class Mode { Edit, Read };
   enum class Dialog { None, Switcher, Commands, NewNote, Rename, NewFolder, Delete, Shortcuts, Settings, FontPicker, Vaults };
-  enum class Menu { None, Note, Tree, Vault, Tabs, Editor, Folders };
+  enum class Menu { None, Note, Tree, Vault, Tabs, Editor, Folders, Reader };
   enum class RightPanel { Backlinks, Outgoing, Tags, Properties, Outline };
   struct GraphNode {
     std::string path;
@@ -273,6 +273,15 @@ private:
   float m_menuFrameX = 0.0F;
   float m_menuFrameY = 0.0F;
   std::vector<std::pair<int, Node*>> m_headings; // reading view: source line -> heading node
+  // Reading view blocks, for copying: the node, its visible text and its Markdown source.
+  struct ReaderBlock {
+    Node* node = nullptr;
+    std::string plain;
+    std::string source;
+  };
+  std::vector<ReaderBlock> m_readerBlocks;
+  InputArea* m_readerArea = nullptr;
+  int m_readerMenuBlock = -1;
   std::size_t m_backlinkCount = 0;
   // Cards
   Box* m_cardsLayer = nullptr;
@@ -310,8 +319,8 @@ private:
   std::vector<std::pair<int, int>> m_graphEdges;
   std::vector<Box*> m_graphEdgeBoxes;
   Timer m_graphTimer;
-  // The note last hovered in the graph: the right sidebar describes it until another is hovered.
-  std::string m_graphPeek;
+  // The note hovered in the graph or Cards View: the right sidebar describes it.
+  std::string m_peekPath;
   Timer m_peekTimer;
   int m_graphSteps = 0;
   int m_graphMaxDegree = 0;
@@ -328,6 +337,7 @@ private:
   float m_graphSpacing = 1.0F;      // scales how hard notes push apart
   float m_graphGroupSpacing = 0.3F; // extra push between notes of different folders
   void resettleGraph();
+  void peek(std::string path);
   float m_graphZoom = 1.0F;
   float m_graphPanX = 0.0F;
   float m_graphPanY = 0.0F;

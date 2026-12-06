@@ -288,10 +288,10 @@ void Window::refreshRight() {
   while (!content.children().empty()) {
     content.removeChild(content.children().back().get());
   }
-  // In the graph, the panels describe the last hovered note instead of the open tab.
-  const bool inGraph = !m_tabs.empty() && tab().path == graphTab;
-  const bool peeking = inGraph && !m_graphPeek.empty() && m_vault->exists(m_graphPeek);
-  const auto current = peeking ? m_graphPeek : m_tabs.empty() ? std::string{} : tab().path;
+  // In the graph and Cards View, the panels describe the hovered note instead of the open tab.
+  const bool inGraph = !m_tabs.empty() && (tab().path == graphTab || tab().path == cardsTab);
+  const bool peeking = inGraph && !m_peekPath.empty() && m_vault->exists(m_peekPath);
+  const auto current = peeking ? m_peekPath : m_tabs.empty() ? std::string{} : tab().path;
   const bool noteOpen = !current.empty() && !specialTab(current);
   const auto textOf = [this](const std::string& path) -> std::string {
     if (const auto it = m_notes.find(path); it != m_notes.end()) {
@@ -303,9 +303,9 @@ void Window::refreshRight() {
       return {};
     }
   };
-  const char* openHint = inGraph ? "Hover a note in the graph to see " : "Open a note to see ";
+  const char* openHint = "Open a note to see ";
   if (inGraph && !peeking) {
-    // The graph with no note hovered: nothing to describe.
+    // The graph or Cards View with no note hovered: nothing to describe.
     m_surface.requestLayout();
     return;
   }

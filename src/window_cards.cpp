@@ -292,13 +292,15 @@ void Window::rebuildCards() {
       InputArea* area = nullptr;
       frame->addChild(ui::inputArea({
           .out = &area, .acceptedButtons = InputArea::buttonMask(BTN_LEFT) | InputArea::buttonMask(BTN_RIGHT),
-          .onEnter = [box, hoverFill, hoverBorder](const InputArea::PointerData&) {
+          .onEnter = [this, box, hoverFill, hoverBorder, path](const InputArea::PointerData&) {
             box->setFill(hoverFill);
             box->setBorder(hoverBorder, 1.0F);
+            peek(path);
           },
-          .onLeave = [box, fill, border] {
+          .onLeave = [this, box, fill, border] {
             box->setFill(fill);
             box->setBorder(border, 1.0F);
+            peek({});
           },
           .onPress = [this, path](const InputArea::PointerData& event) {
             if (event.pressed && event.button == BTN_RIGHT) {
