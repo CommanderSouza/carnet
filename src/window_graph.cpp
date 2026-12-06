@@ -47,8 +47,20 @@ void Window::buildGraph() {
           if (std::abs(dx) + std::abs(dy) > 3.0F) {
             m_graphMoved = true;
           }
-          m_graphPanX += dx / m_graphZoom;
-          m_graphPanY += dy / m_graphZoom;
+          if (m_graphHeld >= 0) {
+            // A held node follows the pointer and its neighbours follow it.
+            auto& node = m_graphNodes[static_cast<std::size_t>(m_graphHeld)];
+            node.x += dx / m_graphZoom;
+            node.y += dy / m_graphZoom;
+            node.vx = 0.0F;
+            node.vy = 0.0F;
+            if (m_graphMoved) {
+              resettleGraph();
+            }
+          } else {
+            m_graphPanX += dx / m_graphZoom;
+            m_graphPanY += dy / m_graphZoom;
+          }
           m_graphDragX = event.localX;
           m_graphDragY = event.localY;
           m_surface.requestLayout();
@@ -59,8 +71,9 @@ void Window::buildGraph() {
           m_graphHover = hover;
           // The right sidebar shows the hovered note, and nothing when no note is hovered.
           // The short delay skips the gaps and dots the pointer only crosses.
-          peek(hover >= 0 ? m_graphNodes[static_cast<std::size_t>(hover)].path : std::string{});
-          m_surface.requestLayout();
+          const bool note = hover >= 0 && !m_graphNodes[static_cast<std::size_t>(hover)].tag;
+          peek(note ? m_graphNodes[static_cast<std::size_t>(hover)].path : std::string{});
+          focusGraph();
         }
       },
       .onPress = [this](const InputArea::PointerData& event) {
@@ -70,18 +83,41 @@ void Window::buildGraph() {
           m_graphMoved = false;
           m_graphDragX = event.localX;
           m_graphDragY = event.localY;
+          // Pressing a node holds it: it stays lit with its links, and dragging moves it.
+          m_graphHeld = graphNodeAt(event.localX, event.localY);
+          focusGraph();
           return;
         }
         const bool click = m_graphDragging && !m_graphMoved;
-        if (m_graphMoved) {
+        if (m_graphMoved && m_graphHeld < 0) {
           m_graphSaveTimer.start(std::chrono::milliseconds(600), [this] { saveSettings(); });
         }
         m_graphDragging = false;
+        m_graphHeld = -1;
+        // The pointer may have left the node while dragging the view.
+        if (const int hover = graphNodeAt(event.localX, event.localY); hover != m_graphHover) {
+          m_graphHover = hover;
+          const bool note = hover >= 0 && !m_graphNodes[static_cast<std::size_t>(hover)].tag;
+          peek(note ? m_graphNodes[static_cast<std::size_t>(hover)].path : std::string{});
+        }
+        focusGraph();
         if (click) {
           const int index = graphNodeAt(event.localX, event.localY);
           if (index >= 0) {
-            const auto path = m_graphNodes[static_cast<std::size_t>(index)].path;
-            DeferredCall::callLater([this, path] { open(path); });
+            const auto& node = m_graphNodes[static_cast<std::size_t>(index)];
+            if (node.tag) {
+              // A tag searches the vault for it, as in the Tags panel.
+              const auto query = "#" + node.path;
+              DeferredCall::callLater([this, query] {
+                m_searchInput->setValue(query);
+                setSidebar(true);
+                setPanel(Panel::Search);
+                refreshSearch();
+              });
+            } else {
+              const auto path = node.path;
+              DeferredCall::callLater([this, path] { open(path); });
+            }
           }
         }
       },
@@ -114,7 +150,7 @@ void Window::buildGraph() {
   layer->addChild(ui::button({.out = &m_graphDisplayButton, .text = "Display", .glyph = "adjustments",
                               .fontSize = Style::fontSizeBody, .glyphSize = Style::baseGlyphSize - 2.0F,
                               .controlHeight = Style::controlHeightSm, .variant = ButtonVariant::Ghost,
-                              .tooltip = "Folder groups, clouds, shading and spacing", .onClick = [this] {
+                              .tooltip = "Folder groups, clouds, shading, tags and spacing", .onClick = [this] {
                                 if (!m_graphPanel->visible()) {
                                   syncGraphPanel();
                                 }
@@ -122,7 +158,7 @@ void Window::buildGraph() {
                                 m_surface.requestLayout();
                               }}));
   m_graphDisplayButton->setZIndex(3);
-  // The Display panel, under its button: three switches and two spacing sliders.
+  // The Display panel, under its button: four switches and two spacing sliders.
   auto panel = ui::column({.out = &m_graphPanel, .align = FlexAlign::Stretch, .gap = Style::spaceSm,
                            .padding = Style::spaceMd, .fill = colorSpecFromRole(ColorRole::SurfaceContainerHigh),
                            .styleRadius = Style::radiusLg});
@@ -166,6 +202,7 @@ void Window::buildGraph() {
   m_graphPanel->addChild(switchRow("Group by folder", m_graphGrouped, true));
   m_graphPanel->addChild(switchRow("Folder clouds", m_graphCloudsOn, false));
   m_graphPanel->addChild(switchRow("Shade by links", m_graphShade, false));
+  m_graphPanel->addChild(switchRow("Show tags", m_graphTagsOn, true));
   m_graphPanel->addChild(sliderRow("Spacing", m_graphSpacing, 0.4, 3.0));
   m_graphPanel->addChild(sliderRow("Group spacing", m_graphGroupSpacing, 0.0, 1.0));
   m_graphPanel->setVisible(false);
@@ -217,6 +254,10 @@ void Window::rebuildGraph() {
   m_graphEdges.clear();
   m_graphEdgeBoxes.clear();
   m_graphHover = -1;
+  m_graphHeld = -1;
+  m_graphLit = -1;
+  m_graphFade = 0.0F;
+  m_graphFadeTimer.stop();
   std::mt19937 random(42); // the same start every time, so the graph keeps its shape
   std::uniform_real_distribution<float> spread(-200.0F, 200.0F);
   std::map<std::string, int> index;
@@ -257,12 +298,27 @@ void Window::rebuildGraph() {
     layer.addChild(std::move(cloud));
   }
   std::set<std::pair<int, int>> edges;
-  for (const auto& node : m_graphNodes) {
+  std::map<std::string, int> tagIndex;
+  const std::size_t noteCount = m_graphNodes.size();
+  for (std::size_t n = 0; n < noteCount; ++n) {
+    const auto path = m_graphNodes[n].path; // a copy: tag nodes grow the vector
     std::string text;
     try {
-      text = m_notes.contains(node.path) ? m_notes[node.path].text : m_vault->read(node.path);
+      text = m_notes.contains(path) ? m_notes[path].text : m_vault->read(path);
     } catch (const std::exception&) {
       continue;
+    }
+    if (m_graphTagsOn) {
+      // Each tag is one node, linked to every note that uses it.
+      std::map<std::string, int> tags;
+      collectTags(text, tags);
+      for (const auto& [tag, count] : tags) {
+        auto [at, added] = tagIndex.try_emplace(tag, static_cast<int>(m_graphNodes.size()));
+        if (added) {
+          m_graphNodes.push_back({.path = tag, .x = spread(random), .y = spread(random), .group = -1, .tag = true});
+        }
+        edges.insert({static_cast<int>(n), at->second});
+      }
     }
     for (std::size_t at = 0; (at = text.find("[[", at)) != std::string::npos;) {
       const auto end = text.find("]]", at + 2);
@@ -272,7 +328,7 @@ void Window::rebuildGraph() {
       auto inside = text.substr(at + 2, end - at - 2);
       inside = inside.substr(0, std::min(inside.find('|'), inside.find('#')));
       if (const auto target = m_vault->resolve(inside); target && index.contains(*target)) {
-        const int a = index[node.path];
+        const int a = static_cast<int>(n);
         const int b = index[*target];
         if (a != b) {
           edges.insert({std::min(a, b), std::max(a, b)});
@@ -286,17 +342,21 @@ void Window::rebuildGraph() {
   for (const auto& [a, b] : m_graphEdges) {
     ++m_graphNodes[static_cast<std::size_t>(a)].degree;
     ++m_graphNodes[static_cast<std::size_t>(b)].degree;
-    m_graphMaxDegree = std::max({m_graphMaxDegree, m_graphNodes[static_cast<std::size_t>(a)].degree,
-                                 m_graphNodes[static_cast<std::size_t>(b)].degree});
     auto line = ui::box({.fill = colorSpecFromRole(ColorRole::OnSurface, 0.18F)});
     m_graphEdgeBoxes.push_back(line.get());
     layer.addChild(std::move(line));
+  }
+  // Shading compares notes with notes: a tag used everywhere would make every note faint.
+  for (const auto& node : m_graphNodes) {
+    if (!node.tag) {
+      m_graphMaxDegree = std::max(m_graphMaxDegree, node.degree);
+    }
   }
   for (auto& node : m_graphNodes) {
     auto dot = ui::box({.out = &node.dot, .fill = colorSpecFromRole(ColorRole::Tertiary)});
     dot->setHitTestVisible(false);
     layer.addChild(std::move(dot));
-    auto label = ui::label({.out = &node.label, .text = noteName(node.path), .fontSize = Style::fontSizeCaption,
+    auto label = ui::label({.out = &node.label, .text = node.tag ? "#" + node.path : noteName(node.path), .fontSize = Style::fontSizeCaption,
                             .color = colorSpecFromRole(ColorRole::OnSurface), .maxLines = 1});
     label->setHitTestVisible(false);
     layer.addChild(std::move(label));
@@ -378,7 +438,11 @@ void Window::stepGraph() {
       float dy = m_graphNodes[i].y - m_graphNodes[j].y;
       const float distance2 = std::max(dx * dx + dy * dy, 25.0F);
       const float force =
-          push / distance2 * (grouped && m_graphNodes[i].group != m_graphNodes[j].group ? apart : 1.0F);
+          push / distance2
+          * (grouped && m_graphNodes[i].group >= 0 && m_graphNodes[j].group >= 0
+                     && m_graphNodes[i].group != m_graphNodes[j].group
+                 ? apart
+                 : 1.0F);
       const float distance = std::sqrt(distance2);
       dx /= distance;
       dy /= distance;
@@ -406,12 +470,18 @@ void Window::stepGraph() {
     std::vector<float> cy(m_graphGroups.size(), 0.0F);
     std::vector<int> members(m_graphGroups.size(), 0);
     for (const auto& node : m_graphNodes) {
+      if (node.group < 0) {
+        continue;
+      }
       const auto g = static_cast<std::size_t>(node.group);
       cx[g] += node.x;
       cy[g] += node.y;
       ++members[g];
     }
     for (std::size_t i = 0; i < count; ++i) {
+      if (m_graphNodes[i].group < 0) {
+        continue;
+      }
       const auto g = static_cast<std::size_t>(m_graphNodes[i].group);
       fx[i] += (cx[g] / static_cast<float>(members[g]) - m_graphNodes[i].x) * 0.04F;
       fy[i] += (cy[g] / static_cast<float>(members[g]) - m_graphNodes[i].y) * 0.04F;
@@ -419,6 +489,9 @@ void Window::stepGraph() {
   }
   for (std::size_t i = 0; i < count; ++i) {
     auto& node = m_graphNodes[i];
+    if (static_cast<int>(i) == m_graphHeld) {
+      continue; // the pointer places it
+    }
     fx[i] -= node.x * 0.012F;
     fy[i] -= node.y * 0.012F;
     node.vx = (node.vx + fx[i]) * 0.6F;
@@ -432,6 +505,26 @@ void Window::stepGraph() {
     node.x += node.vx;
     node.y += node.vy;
   }
+  m_surface.requestLayout();
+}
+
+void Window::focusGraph() {
+  // The held node wins over the hovered one. The light fades in and out over a few frames.
+  const int target = m_graphHeld >= 0 ? m_graphHeld : m_graphHover;
+  if (target >= 0) {
+    m_graphLit = target;
+  }
+  m_graphFadeTimer.startRepeating(std::chrono::milliseconds(16), [this] {
+    const bool on = (m_graphHeld >= 0 ? m_graphHeld : m_graphHover) >= 0;
+    m_graphFade = std::clamp(m_graphFade + (on ? 0.2F : -0.15F), 0.0F, 1.0F);
+    if (m_graphFade <= 0.0F) {
+      m_graphLit = -1;
+    }
+    if (m_graphFade <= 0.0F || m_graphFade >= 1.0F) {
+      m_graphFadeTimer.stop();
+    }
+    m_surface.requestLayout();
+  });
   m_surface.requestLayout();
 }
 
@@ -491,14 +584,17 @@ void Window::layoutGraph(Renderer& renderer, float x, float y, float width, floa
   const auto screen = [&](const GraphNode& node) {
     return std::pair{width / 2 + (node.x + m_graphPanX) * m_graphZoom, height / 2 + (node.y + m_graphPanY) * m_graphZoom};
   };
-  // Hovering a note lights it, its links and its neighbours; the rest fades.
+  // Hovering or holding a node lights it, its links and its neighbours; the rest dims away.
+  const int lit = m_graphLit;
+  const float fade = lit >= 0 ? m_graphFade : 0.0F;
+  const auto mix = [fade](float off, float on) { return off + (on - off) * fade; };
   std::set<int> neighbours;
-  if (m_graphHover >= 0) {
-    neighbours.insert(m_graphHover);
+  if (lit >= 0) {
+    neighbours.insert(lit);
     for (const auto& [a, b] : m_graphEdges) {
-      if (a == m_graphHover) {
+      if (a == lit) {
         neighbours.insert(b);
-      } else if (b == m_graphHover) {
+      } else if (b == lit) {
         neighbours.insert(a);
       }
     }
@@ -509,11 +605,11 @@ void Window::layoutGraph(Renderer& renderer, float x, float y, float width, floa
     const auto [x0, y0] = screen(m_graphNodes[static_cast<std::size_t>(a)]);
     const auto [x1, y1] = screen(m_graphNodes[static_cast<std::size_t>(b)]);
     const float length = std::hypot(x1 - x0, y1 - y0);
-    const bool lit = m_graphHover >= 0 && (a == m_graphHover || b == m_graphHover);
+    const bool on = lit >= 0 && (a == lit || b == lit);
     auto* line = m_graphEdgeBoxes[e];
-    line->setFill(lit ? colorSpecFromRole(ColorRole::Primary, 0.8F)
-                      : colorSpecFromRole(ColorRole::OnSurface, m_graphHover >= 0 ? 0.06F : 0.18F));
-    const float thickness = lit ? 1.6F : 1.0F;
+    line->setFill(on ? colorSpecFromRole(ColorRole::Primary, mix(0.18F, 0.85F))
+                     : colorSpecFromRole(ColorRole::OnSurface, mix(0.18F, 0.03F)));
+    const float thickness = on ? mix(1.0F, 1.8F) : 1.0F;
     line->arrange(renderer, {(x0 + x1 - length) / 2, (y0 + y1 - thickness) / 2, length, thickness});
     line->setRotation(std::atan2(y1 - y0, x1 - x0));
   }
@@ -521,22 +617,31 @@ void Window::layoutGraph(Renderer& renderer, float x, float y, float width, floa
     auto& node = m_graphNodes[i];
     const auto [sx, sy] = screen(node);
     const float r = std::max(dotRadius(node.degree) * m_graphZoom, 2.5F);
-    const bool hovered = static_cast<int>(i) == m_graphHover;
-    const bool faded = m_graphHover >= 0 && !neighbours.contains(static_cast<int>(i));
-    // Notes are tertiary, stronger the more links they have; the hovered and open notes are primary.
-    // With groups on, each folder has its own colour.
-    const float strength = m_graphShade ? dotStrength(node.degree, m_graphMaxDegree) : 0.9F;
-    const float alpha = faded ? strength * 0.3F : strength;
-    node.dot->setFill(hovered || node.path == current ? colorSpecFromRole(ColorRole::Primary)
+    const bool focused = static_cast<int>(i) == lit && fade > 0.0F;
+    const bool faded = lit >= 0 && !neighbours.contains(static_cast<int>(i));
+    // Notes are tertiary, stronger the more links they have; tags are secondary; the lit and open
+    // notes are primary. With groups on, each folder has its own colour.
+    const float strength = node.tag ? 0.9F : m_graphShade ? dotStrength(node.degree, m_graphMaxDegree) : 0.9F;
+    const float alpha = faded ? mix(strength, 0.08F) : strength;
+    node.dot->setFill(focused || node.path == current ? colorSpecFromRole(ColorRole::Primary)
+                      : node.tag                      ? colorSpecFromRole(ColorRole::Secondary, alpha)
                       : m_graphGrouped                ? graphGroupColor(node.group, alpha)
                                                       : colorSpecFromRole(ColorRole::Tertiary, alpha));
-    node.dot->setRadius(r);
-    node.dot->arrange(renderer, {sx - r, sy - r, 2 * r, 2 * r});
-    // Names show once zoomed in enough, and always for the hovered note and its neighbours.
-    const bool named = hovered || (m_graphHover >= 0 ? neighbours.contains(static_cast<int>(i)) : m_graphZoom > 0.55F);
+    if (node.tag) {
+      // Tags are small diamonds: a square turned on its corner, no wider than a note's dot.
+      const float side = r * 1.45F;
+      node.dot->setRadius(std::min(2.0F, side / 4));
+      node.dot->arrange(renderer, {sx - side / 2, sy - side / 2, side, side});
+      node.dot->setRotation(0.785398F);
+    } else {
+      node.dot->setRadius(r);
+      node.dot->arrange(renderer, {sx - r, sy - r, 2 * r, 2 * r});
+    }
+    // Names show once zoomed in enough, and always for the lit node and its neighbours.
+    const bool named = lit >= 0 && fade > 0.5F ? neighbours.contains(static_cast<int>(i)) : m_graphZoom > 0.55F;
     node.label->setVisible(named);
     if (named) {
-      node.label->setOpacity(faded ? 0.3F : 1.0F);
+      node.label->setOpacity(faded ? mix(1.0F, 0.0F) : 1.0F);
       node.label->measure(renderer);
       node.label->arrange(renderer, {sx - node.label->width() / 2, sy + r + 3.0F, node.label->width(),
                                      node.label->height()});
@@ -551,7 +656,7 @@ void Window::layoutGraph(Renderer& renderer, float x, float y, float width, floa
     std::vector<std::pair<float, float>> points;
     float pad = 0.0F;
     for (const auto& node : m_graphNodes) {
-      if (static_cast<std::size_t>(node.group) == g) {
+      if (node.group == static_cast<int>(g)) {
         points.push_back(screen(node));
         pad = std::max(pad, dotRadius(node.degree) * m_graphZoom);
       }
@@ -601,15 +706,14 @@ void Window::layoutGraph(Renderer& renderer, float x, float y, float width, floa
     const float cv = (minV + maxV) / 2;
     const float cx = mx + cu * ux - cv * uy;
     const float cy = my + cu * uy + cv * ux;
-    const bool quiet = m_graphHover >= 0;
-    cloud->setFill(graphGroupColor(static_cast<int>(g), quiet ? 0.05F : 0.12F));
-    cloud->setBorder(graphGroupColor(static_cast<int>(g), quiet ? 0.25F : 0.55F), 1.5F);
+    cloud->setFill(graphGroupColor(static_cast<int>(g), mix(0.12F, 0.04F)));
+    cloud->setBorder(graphGroupColor(static_cast<int>(g), mix(0.55F, 0.2F)), 1.5F);
     cloud->setRadius(std::min(std::min(w, h) / 2, 40.0F * m_graphZoom + 8.0F));
     cloud->arrange(renderer, {cx - w / 2, cy - h / 2, w, h});
     cloud->setRotation(angle);
     // The name sits just above the cloud's highest point.
     const float halfHeight = (std::abs(w * std::sin(angle)) + std::abs(h * std::cos(angle))) / 2;
-    name->setColor(graphGroupColor(static_cast<int>(g), quiet ? 0.4F : 1.0F));
+    name->setColor(graphGroupColor(static_cast<int>(g), mix(1.0F, 0.35F)));
     name->measure(renderer);
     name->arrange(renderer, {cx - name->width() / 2, std::min(cy - halfHeight, top - pad) - name->height() - 2.0F,
                              name->width(), name->height()});

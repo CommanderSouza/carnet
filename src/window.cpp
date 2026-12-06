@@ -906,6 +906,7 @@ void Window::loadSettings() {
       m_graphGrouped = json_object_get_boolean_member_with_default(object, "graphGroups", true);
       m_graphCloudsOn = json_object_get_boolean_member_with_default(object, "graphClouds", false);
       m_graphShade = json_object_get_boolean_member_with_default(object, "graphShade", true);
+      m_graphTagsOn = json_object_get_boolean_member_with_default(object, "graphTags", true);
       m_graphSpacing = static_cast<float>(
           std::clamp(json_object_get_double_member_with_default(object, "graphSpacing", 1.0), 0.4, 3.0));
       m_graphGroupSpacing = static_cast<float>(
@@ -996,6 +997,7 @@ void Window::saveSettings() const {
   json_object_set_boolean_member(object, "graphGroups", m_graphGrouped);
   json_object_set_boolean_member(object, "graphClouds", m_graphCloudsOn);
   json_object_set_boolean_member(object, "graphShade", m_graphShade);
+  json_object_set_boolean_member(object, "graphTags", m_graphTagsOn);
   json_object_set_double_member(object, "graphSpacing", m_graphSpacing);
   json_object_set_double_member(object, "graphGroupSpacing", m_graphGroupSpacing);
   json_object_set_double_member(object, "graphZoom", m_graphZoom);

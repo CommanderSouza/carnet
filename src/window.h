@@ -42,6 +42,8 @@ namespace carnet {
 std::string tildePath(const std::filesystem::path& path);
 // Quiet list rows like Obsidian's: no fill until hovered, a soft grey when selected.
 void styleRow(Button& button, bool selected);
+// Counts each #tag (body, outside code) and frontmatter tag of a note once.
+void collectTags(std::string_view text, std::map<std::string, int>& counts);
 // Card colours as saved in the settings: "primary", "secondary" or "tertiary".
 std::optional<ColorRole> cardColorFromName(std::string_view name);
 const char* cardColorName(ColorRole role);
@@ -88,7 +90,8 @@ private:
     std::string path;
     float x = 0.0F, y = 0.0F, vx = 0.0F, vy = 0.0F;
     int degree = 0;
-    int group = 0; // index into m_graphGroups
+    int group = 0;     // index into m_graphGroups; -1 for a tag
+    bool tag = false;  // a #tag rather than a note: `path` holds the tag's name
     Box* dot = nullptr;
     Label* label = nullptr;
   };
@@ -342,6 +345,7 @@ private:
   bool m_graphGrouped = true;
   bool m_graphCloudsOn = false;
   bool m_graphShade = true;
+  bool m_graphTagsOn = true; // tags as nodes, linked to the notes that use them
   float m_graphSpacing = 1.0F;      // scales how hard notes push apart
   float m_graphGroupSpacing = 0.3F; // extra push between notes of different folders
   void resettleGraph();
@@ -355,6 +359,11 @@ private:
   float m_graphPanX = 0.0F;
   float m_graphPanY = 0.0F;
   int m_graphHover = -1;
+  int m_graphHeld = -1;       // the node pressed and held: it stays lit and follows the pointer
+  int m_graphLit = -1;        // the node whose links are lit (kept while the light fades out)
+  float m_graphFade = 0.0F;   // 0: every node alike, 1: all but the lit node and its neighbours dimmed
+  Timer m_graphFadeTimer;
+  void focusGraph();
   bool m_graphDragging = false;
   bool m_graphMoved = false;
   float m_graphDragX = 0.0F;

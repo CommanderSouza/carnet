@@ -72,6 +72,8 @@ bool containsWord(std::string_view text, std::string_view word) {
   return false;
 }
 
+} // namespace
+
 // #tags in the body (outside code) plus the frontmatter's tags list.
 void collectTags(std::string_view text, std::map<std::string, int>& counts) {
   const auto body = md::frontmatterEnd(text);
@@ -137,6 +139,8 @@ void collectTags(std::string_view text, std::map<std::string, int>& counts) {
     ++counts[tag];
   }
 }
+
+namespace {
 
 std::unique_ptr<Label> heading(std::string text, std::string count = {}) {
   return ui::label({.text = count.empty() ? text : text + "   " + count, .fontSize = Style::fontSizeCaption,
