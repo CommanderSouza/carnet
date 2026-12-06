@@ -55,6 +55,23 @@ std::vector<std::string> outgoing(std::string_view text) {
   return out;
 }
 
+// Whether `word` appears in `text` as a whole word (both already case-folded), so a note named
+// "Home" is not mentioned by "homework".
+bool containsWord(std::string_view text, std::string_view word) {
+  const auto letter = [](char c) {
+    const auto u = static_cast<unsigned char>(c);
+    return std::isalnum(u) || u >= 0x80 || c == '_';
+  };
+  for (auto at = text.find(word); at != std::string_view::npos; at = text.find(word, at + 1)) {
+    const bool startOk = at == 0 || !letter(text[at - 1]);
+    const auto end = at + word.size();
+    if (startOk && (end >= text.size() || !letter(text[end]))) {
+      return true;
+    }
+  }
+  return false;
+}
+
 // #tags in the body (outside code) plus the frontmatter's tags list.
 void collectTags(std::string_view text, std::map<std::string, int>& counts) {
   const auto body = md::frontmatterEnd(text);
@@ -72,7 +89,8 @@ void collectTags(std::string_view text, std::map<std::string, int>& counts) {
         const auto end = front.find('\n', at);
         const auto line = front.substr(at, end - at);
         const auto first = line.find_first_not_of(' ');
-        if (first == std::string_view::npos || line[first] != '-') {
+        // The list ends at the next key or at the closing "---".
+        if (first == std::string_view::npos || line[first] != '-' || line.starts_with("---")) {
           break;
         }
         values += "," + std::string(line.substr(first + 1));
@@ -333,7 +351,7 @@ void Window::refreshRight() {
 
   if (peeking) {
     // Which note the panels describe; click it to open it.
-    content.addChild(openRow(noteName(current), "affiliate", current));
+    content.addChild(openRow(noteName(current), "eye", current));
     content.addChild(ui::label({.text = "", .height = Style::spaceSm}));
   }
   switch (m_rightPanel) {
@@ -370,7 +388,7 @@ void Window::refreshRight() {
           start = end + 1;
         }
         linked.emplace_back(path, std::move(lines));
-      } else if (name.size() > 2 && folded(text).find(folded(name)) != std::string::npos) {
+      } else if (name.size() > 2 && containsWord(folded(text), folded(name))) {
         unlinked.push_back(path);
       }
     }
@@ -425,7 +443,7 @@ void Window::refreshRight() {
     const auto haystack = folded(text);
     for (const auto& entry : m_vault->entries()) {
       if (!entry.folder && entry.kind.empty() && entry.path != current && !linked.contains(entry.path)
-          && entry.name.size() > 2 && haystack.find(folded(entry.name)) != std::string::npos) {
+          && entry.name.size() > 2 && containsWord(haystack, folded(entry.name))) {
         mentions.push_back(entry.path);
       }
     }
@@ -436,9 +454,9 @@ void Window::refreshRight() {
     break;
   }
   case RightPanel::Tags: {
-    // Every tag in the vault, or only the hovered note's.
+    // The note's own tags (open or hovered); every tag in the vault only when no note is shown.
     std::map<std::string, int> counts;
-    if (peeking) {
+    if (noteOpen) {
       collectTags(textOf(current), counts);
     } else {
       loadAll();
@@ -447,7 +465,7 @@ void Window::refreshRight() {
       }
     }
     if (counts.empty()) {
-      content.addChild(hint("No tags found."));
+      content.addChild(hint(noteOpen ? "This note has no tags." : "No tags found."));
     }
     for (const auto& [tag, count] : ordered(counts, m_rightFilter->value(), m_rightByCount)) {
       const auto query = "#" + tag;
@@ -463,8 +481,8 @@ void Window::refreshRight() {
     break;
   }
   case RightPanel::Properties: {
-    if (peeking) {
-      // The hovered note's own properties, with their values.
+    if (noteOpen) {
+      // The note's own properties (open or hovered), with their values.
       const auto text = textOf(current);
       bool any = false;
       for (const auto& block : md::parse(text.substr(0, md::frontmatterEnd(text)), colors())) {

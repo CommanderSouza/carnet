@@ -73,6 +73,9 @@ void Window::buildGraph() {
           return;
         }
         const bool click = m_graphDragging && !m_graphMoved;
+        if (m_graphMoved) {
+          m_graphSaveTimer.start(std::chrono::milliseconds(600), [this] { saveSettings(); });
+        }
         m_graphDragging = false;
         if (click) {
           const int index = graphNodeAt(event.localX, event.localY);
@@ -93,6 +96,7 @@ void Window::buildGraph() {
         const float wy = (event.localY - m_graphH / 2) / before - m_graphPanY;
         m_graphPanX = (event.localX - m_graphW / 2) / m_graphZoom - wx;
         m_graphPanY = (event.localY - m_graphH / 2) / m_graphZoom - wy;
+        m_graphSaveTimer.start(std::chrono::milliseconds(600), [this] { saveSettings(); });
         m_surface.requestLayout();
       },
   }));
@@ -111,6 +115,9 @@ void Window::buildGraph() {
                               .fontSize = Style::fontSizeBody, .glyphSize = Style::baseGlyphSize - 2.0F,
                               .controlHeight = Style::controlHeightSm, .variant = ButtonVariant::Ghost,
                               .tooltip = "Folder groups, clouds, shading and spacing", .onClick = [this] {
+                                if (!m_graphPanel->visible()) {
+                                  syncGraphPanel();
+                                }
                                 m_graphPanel->setVisible(!m_graphPanel->visible());
                                 m_surface.requestLayout();
                               }}));
@@ -124,7 +131,11 @@ void Window::buildGraph() {
     auto row = ui::row({.align = FlexAlign::Center, .gap = Style::spaceMd});
     row->addChild(ui::label({.text = text, .fontSize = Style::fontSizeBody,
                              .color = colorSpecFromRole(ColorRole::OnSurface), .flexGrow = 1.0F}));
-    row->addChild(ui::toggle({.checked = flag, .onChange = [this, &flag, regroup](bool on) {
+    Toggle* control = nullptr;
+    row->addChild(ui::toggle({.out = &control, .checked = flag, .onChange = [this, &flag, regroup](bool on) {
+                                if (m_graphSyncing) {
+                                  return;
+                                }
                                 flag = on;
                                 if (regroup) {
                                   rebuildGraph(); // regroup and let the forces settle again
@@ -132,18 +143,24 @@ void Window::buildGraph() {
                                 saveSettings();
                                 m_surface.requestLayout();
                               }}));
+    m_graphToggles.emplace_back(control, &flag);
     return row;
   };
   const auto sliderRow = [this](const char* text, float& value, double low, double high) {
     auto group = ui::column({.align = FlexAlign::Stretch, .gap = 2.0F});
     group->addChild(ui::label({.text = text, .fontSize = Style::fontSizeCaption,
                                .color = colorSpecFromRole(ColorRole::OnSurfaceVariant)}));
-    group->addChild(ui::slider({.minValue = low, .maxValue = high, .step = 0.05, .value = value,
+    Slider* control = nullptr;
+    group->addChild(ui::slider({.out = &control, .minValue = low, .maxValue = high, .step = 0.05, .value = value,
                                 .onValueChanged = [this, &value](double chosen) {
+                                  if (m_graphSyncing) {
+                                    return;
+                                  }
                                   value = static_cast<float>(chosen);
                                   resettleGraph();
                                 },
                                 .onDragEnd = [this] { saveSettings(); }}));
+    m_graphSliders.emplace_back(control, &value);
     return group;
   };
   m_graphPanel->addChild(switchRow("Group by folder", m_graphGrouped, true));
@@ -319,6 +336,18 @@ void Window::peek(std::string path) {
   }
 }
 
+void Window::syncGraphPanel() {
+  // The controls show the current values, saved ones included, without acting on them.
+  m_graphSyncing = true;
+  for (auto [control, flag] : m_graphToggles) {
+    control->setCheckedImmediate(*flag);
+  }
+  for (auto [control, value] : m_graphSliders) {
+    control->setValue(*value);
+  }
+  m_graphSyncing = false;
+}
+
 void Window::resettleGraph() {
   // Settle again from where the notes are, gently, after a spacing change.
   if (m_graphNodes.empty()) {
@@ -450,9 +479,14 @@ void Window::layoutGraph(Renderer& renderer, float x, float y, float width, floa
                                            displaySize.width, Style::controlHeightSm});
   if (m_graphPanel->visible()) {
     const float panelWidth = 240.0F;
-    const auto panelSize = m_graphPanel->measure(renderer, {panelWidth, height});
-    m_graphPanel->arrange(renderer, {m_graphDisplayButton->x(), Style::spaceMd + Style::controlHeightSm + 4.0F,
-                                     panelWidth, panelSize.height});
+    // As tall as its contents: only the width is fixed when measuring.
+    const float panelTop = Style::spaceMd + Style::controlHeightSm + 4.0F;
+    LayoutConstraints fit;
+    fit.minWidth = panelWidth;
+    fit.maxWidth = panelWidth;
+    fit.hasMaxWidth = true;
+    const auto panelSize = m_graphPanel->measure(renderer, fit);
+    m_graphPanel->arrange(renderer, {m_graphDisplayButton->x(), panelTop, panelWidth, panelSize.height});
   }
   const auto screen = [&](const GraphNode& node) {
     return std::pair{width / 2 + (node.x + m_graphPanX) * m_graphZoom, height / 2 + (node.y + m_graphPanY) * m_graphZoom};
@@ -590,13 +624,14 @@ void Window::layoutGraph(Renderer& renderer, float x, float y, float width, floa
     if (!legend) {
       continue;
     }
+    // The name, then its dot, so the dots line up along the right edge.
     label->measure(renderer);
-    const float right = width - Style::spaceMd;
-    label->arrange(renderer, {right - label->width(), top, label->width(), label->height()});
     const float d = 10.0F;
+    const float right = width - Style::spaceMd;
     dot->setFill(graphGroupColor(static_cast<int>(g), 1.0F));
     dot->setRadius(d / 2);
-    dot->arrange(renderer, {right - label->width() - d - 6.0F, top + (label->height() - d) / 2, d, d});
+    dot->arrange(renderer, {right - d, top + (label->height() - d) / 2, d, d});
+    label->arrange(renderer, {right - d - 6.0F - label->width(), top, label->width(), label->height()});
     top += label->height() + 4.0F;
   }
 }

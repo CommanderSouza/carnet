@@ -27,6 +27,8 @@ class InputArea;
 class Label;
 class Node;
 class RenderContext;
+class Slider;
+class Toggle;
 class Renderer;
 class ScrollView;
 class TextInputService;
@@ -337,6 +339,11 @@ private:
   float m_graphSpacing = 1.0F;      // scales how hard notes push apart
   float m_graphGroupSpacing = 0.3F; // extra push between notes of different folders
   void resettleGraph();
+  void syncGraphPanel();
+  std::vector<std::pair<Toggle*, bool*>> m_graphToggles;
+  std::vector<std::pair<Slider*, float*>> m_graphSliders;
+  bool m_graphSyncing = false; // true while the panel's controls are set from the saved values
+  Timer m_graphSaveTimer; // saves zoom and pan once the view stops moving
   void peek(std::string path);
   float m_graphZoom = 1.0F;
   float m_graphPanX = 0.0F;
