@@ -120,6 +120,10 @@ meson test -C build --print-errorlogs
 ./build/carnet --vault ~/some/vault
 ```
 
+## License
+
+Carnet is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License, version 3 or (at your option) any later version. See [LICENSE](LICENSE). Code from other projects keeps its original license; see Credits.
+
 ## Credits
 
 Thanks to these open source projects:
