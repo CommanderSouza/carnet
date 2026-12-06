@@ -553,9 +553,14 @@ void Window::refreshRight() {
         if (block.kind == md::Block::Kind::Properties) {
           for (const auto& [key, value] : block.properties) {
             any = true;
-            auto row = listRow(key, propertyGlyph(key, value), 0.0F, false, [] {});
-            row->setBadge(value.size() > 24 ? value.substr(0, 23) + "…" : value);
-            content.addChild(std::move(row));
+            // The value on its own line under the name: a badge would cover the name when long.
+            content.addChild(listRow(key, propertyGlyph(key, value), 0.0F, false, [] {}));
+            if (!value.empty()) {
+              auto row = listRow(value, nullptr, 22.0F, false, [] {});
+              row->setFontSize(Style::fontSizeCaption);
+              row->setOpacity(0.8F);
+              content.addChild(std::move(row));
+            }
           }
         }
       }
