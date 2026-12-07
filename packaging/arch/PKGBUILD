@@ -2,7 +2,7 @@
 pkgname=carnet-notes
 _name=carnet
 pkgver=0.9.8
-pkgrel=1
+pkgrel=2
 pkgdesc='Obsidian-compatible Markdown notes for Wayland with Noctalia UI'
 arch=('x86_64')
 license=('GPL-3.0-or-later' 'MIT')
@@ -26,13 +26,16 @@ sha256sums=('SKIP' '1f992c595b732d386320aac1e944ab0d9ca837416ecf2c2e1e6bf1f0b7f1
 build() {
   export CFLAGS="$CFLAGS -march=x86-64 -mtune=generic"
   export CXXFLAGS="$CXXFLAGS -march=x86-64 -mtune=generic"
+  # A fresh build directory: one left from an earlier version keeps compiling that version's source.
+  rm -rf build
   MESON_PACKAGE_CACHE_DIR="$srcdir" arch-meson "${_name}-${pkgver}" build --wrap-mode=nodownload
   meson compile -C build
 }
 
 check() {
   meson test -C build --print-errorlogs
-  build/carnet --version
+  # The binary must report this version, or the build used stale sources.
+  [[ "$(build/carnet --version)" == *"$pkgver"* ]]
   desktop-file-validate "${_name}-${pkgver}/assets/local.carnet.Notes.desktop"
 }
 
