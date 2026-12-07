@@ -353,6 +353,8 @@ void Window::rebuildGraph() {
     ++m_graphNodes[static_cast<std::size_t>(a)].degree;
     ++m_graphNodes[static_cast<std::size_t>(b)].degree;
     auto line = ui::box({.fill = colorSpecFromRole(ColorRole::OnSurface, 0.18F)});
+    // Clicks pass through links to the graph's input area, so a busy dot is as easy to open.
+    line->setHitTestVisible(false);
     m_graphEdgeBoxes.push_back(line.get());
     layer.addChild(std::move(line));
   }
@@ -612,16 +614,28 @@ void Window::layoutGraph(Renderer& renderer, float x, float y, float width, floa
   const auto& current = tab().path;
   for (std::size_t e = 0; e < m_graphEdges.size(); ++e) {
     const auto [a, b] = m_graphEdges[e];
-    const auto [x0, y0] = screen(m_graphNodes[static_cast<std::size_t>(a)]);
-    const auto [x1, y1] = screen(m_graphNodes[static_cast<std::size_t>(b)]);
-    const float length = std::hypot(x1 - x0, y1 - y0);
+    const auto& from = m_graphNodes[static_cast<std::size_t>(a)];
+    const auto& to = m_graphNodes[static_cast<std::size_t>(b)];
+    const auto [ax, ay] = screen(from);
+    const auto [bx, by] = screen(to);
+    // Links run from the edge of one dot to the edge of the other, not through the dots.
+    const float span = std::hypot(bx - ax, by - ay);
+    const float ra = std::max(dotRadius(from.degree) * m_graphZoom, 2.5F);
+    const float rb = std::max(dotRadius(to.degree) * m_graphZoom, 2.5F);
+    const float ux = span > 0.0F ? (bx - ax) / span : 0.0F;
+    const float uy = span > 0.0F ? (by - ay) / span : 0.0F;
+    const float x0 = ax + ux * ra;
+    const float y0 = ay + uy * ra;
+    const float x1 = bx - ux * rb;
+    const float y1 = by - uy * rb;
+    const float length = std::max(span - ra - rb, 0.0F);
     const bool on = lit >= 0 && (a == lit || b == lit);
     auto* line = m_graphEdgeBoxes[e];
     line->setFill(on ? colorSpecFromRole(ColorRole::Primary, mix(0.18F, 0.85F))
                      : colorSpecFromRole(ColorRole::OnSurface, mix(0.18F, 0.03F)));
     const float thickness = on ? mix(1.0F, 1.8F) : 1.0F;
     line->arrange(renderer, {(x0 + x1 - length) / 2, (y0 + y1 - thickness) / 2, length, thickness});
-    line->setRotation(std::atan2(y1 - y0, x1 - x0));
+    line->setRotation(std::atan2(by - ay, bx - ax));
   }
   for (std::size_t i = 0; i < m_graphNodes.size(); ++i) {
     auto& node = m_graphNodes[i];
