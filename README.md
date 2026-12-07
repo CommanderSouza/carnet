@@ -37,8 +37,8 @@ the same vault works in Obsidian on a phone and in Carnet here:
   the note's tags and properties (the whole vault's when no note is open), and the note's outline
   (click a heading to jump to it).
 - **Graph view** (ribbon or command palette): every note and the links between them. Drag to
-  pan, scroll to zoom, click to open a note. Hovering a note, or pressing and holding it, lights it,
-  its links and its neighbours and dims everything else; drag a held note to move it. The **Display** panel has four switches and two sliders:
+  pan, scroll to zoom, click to open a note. Hovering a note, or holding it with the right button, lights it,
+  its links and its neighbours and dims everything else; drag with the right button to move a note. The **Display** panel has four switches and two sliders:
   **Group by folder** gives each top-level folder its own colour (hues spread from the palette's
   tertiary), pulls its notes together and lists the folders top right; **Folder clouds** draws a
   light rounded shape in the folder's colour around each group, with its name above; **Shade by links** makes notes with more

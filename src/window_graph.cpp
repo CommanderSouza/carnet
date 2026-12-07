@@ -37,14 +37,16 @@ void Window::buildGraph() {
   layer->setFill(clearColorSpec());
   layer->setClipChildren(true);
   layer->setVisible(false);
-  // Under the dots: drag to pan, wheel to zoom, click a dot to open its note.
+  // Under the dots: drag to pan, wheel to zoom, click a dot to open its note, and drag a dot with
+  // the right button to move it.
   layer->addChild(ui::inputArea({
-      .out = &m_graphInput, .acceptedButtons = InputArea::buttonMask(BTN_LEFT),
+      .out = &m_graphInput, .acceptedButtons = InputArea::buttonMask({BTN_LEFT, BTN_RIGHT}),
       .onMotion = [this](const InputArea::PointerData& event) {
         if (m_graphDragging) {
           const float dx = event.localX - m_graphDragX;
           const float dy = event.localY - m_graphDragY;
-          if (std::abs(dx) + std::abs(dy) > 3.0F) {
+          // Measured from the press, so a slow drag is never taken for a click.
+          if (std::abs(event.localX - m_graphPressX) + std::abs(event.localY - m_graphPressY) > 3.0F) {
             m_graphMoved = true;
           }
           if (m_graphHeld >= 0) {
@@ -78,17 +80,25 @@ void Window::buildGraph() {
       },
       .onPress = [this](const InputArea::PointerData& event) {
         if (event.pressed) {
+          if (m_graphDragging) {
+            return; // one button at a time
+          }
           m_graphPanel->setVisible(false);
           m_graphDragging = true;
+          m_graphButton = event.button;
           m_graphMoved = false;
-          m_graphDragX = event.localX;
-          m_graphDragY = event.localY;
-          // Pressing a node holds it: it stays lit with its links, and dragging moves it.
-          m_graphHeld = graphNodeAt(event.localX, event.localY);
+          m_graphDragX = m_graphPressX = event.localX;
+          m_graphDragY = m_graphPressY = event.localY;
+          // The right button holds a node: it stays lit with its links, and dragging moves it.
+          // The left button pans and clicks.
+          m_graphHeld = event.button == BTN_RIGHT ? graphNodeAt(event.localX, event.localY) : -1;
           focusGraph();
           return;
         }
-        const bool click = m_graphDragging && !m_graphMoved;
+        if (!m_graphDragging || event.button != m_graphButton) {
+          return;
+        }
+        const bool click = !m_graphMoved && m_graphButton == BTN_LEFT;
         if (m_graphMoved && m_graphHeld < 0) {
           m_graphSaveTimer.start(std::chrono::milliseconds(600), [this] { saveSettings(); });
         }

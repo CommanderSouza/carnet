@@ -368,6 +368,9 @@ private:
   bool m_graphMoved = false;
   float m_graphDragX = 0.0F;
   float m_graphDragY = 0.0F;
+  float m_graphPressX = 0.0F; // where the drag started, to tell a click from a drag
+  float m_graphPressY = 0.0F;
+  std::uint32_t m_graphButton = 0; // the button of the drag in progress
   float m_graphW = 1.0F;
   float m_graphH = 1.0F;
 
