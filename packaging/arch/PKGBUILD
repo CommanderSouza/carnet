@@ -2,7 +2,7 @@
 pkgname=carnet-notes
 _name=carnet
 pkgver=0.9.8
-pkgrel=2
+pkgrel=3
 pkgdesc='Obsidian-compatible Markdown notes for Wayland with Noctalia UI'
 arch=('x86_64')
 license=('GPL-3.0-or-later' 'MIT')
@@ -28,7 +28,8 @@ build() {
   export CXXFLAGS="$CXXFLAGS -march=x86-64 -mtune=generic"
   # A fresh build directory: one left from an earlier version keeps compiling that version's source.
   rm -rf build
-  MESON_PACKAGE_CACHE_DIR="$srcdir" arch-meson "${_name}-${pkgver}" build --wrap-mode=nodownload
+  MESON_PACKAGE_CACHE_DIR="$srcdir" meson setup build "${_name}-${pkgver}" \
+    --prefix=/usr --libexecdir=lib --sbindir=bin --buildtype=plain --auto-features=enabled --wrap-mode=nodownload -Db_pie=true
   meson compile -C build
 }
 

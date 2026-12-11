@@ -113,6 +113,10 @@ All paths in output are relative to the vault. Quote text and names containing s
 1. **Done (0.4)**: everything above.
 2. Later, if wanted: Obsidian canvas and bases files, link updates on rename, templates.
 
+## Appearance
+
+Corners follow Noctalia's shell corner-radius setting live, including square corners at zero.
+
 ## Package
 
 The Arch package is **carnet-notes**: the AUR already has an unrelated `carnet`. The app, its

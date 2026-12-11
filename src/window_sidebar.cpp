@@ -58,7 +58,7 @@ std::unique_ptr<Button> listRow(std::string text, const char* glyph, float inden
   auto button = ui::button({.text = std::move(text), .glyph = glyph ? std::optional<std::string>(glyph) : std::nullopt, .fontSize = Style::fontSizeBody,
                             .glyphSize = Style::baseGlyphSize - 2.0F, .controlHeight = 28.0F,
                             .variant = ButtonVariant::Ghost, .paddingRight = Style::spaceSm,
-                            .paddingLeft = Style::spaceSm + indent, .radius = Style::radiusMd,
+                            .paddingLeft = Style::spaceSm + indent, .styleRadius = Style::radiusMd,
                             .onClick = std::move(click)});
   button->setContentAlign(ButtonContentAlign::Start);
   styleRow(*button, selected);

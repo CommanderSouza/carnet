@@ -278,7 +278,7 @@ void Window::buildHeader() {
 
 void Window::buildMain() {
   m_root->addChild(ui::box({.out = &m_pane, .fill = colorSpecFromRole(ColorRole::Surface)}));
-  m_pane->setRadii(Radii(Style::radiusLg, 0.0F, 0.0F, 0.0F));
+  m_pane->setStyleRadii(Radii(Style::radiusLg, 0.0F, 0.0F, 0.0F));
 
   // The editor: plain Markdown with colours; the text stays exactly what is on disk.
   auto layer = std::make_unique<ManualBox>();
@@ -333,7 +333,7 @@ void Window::buildMain() {
   }));
   m_root->addChild(std::move(nav));
   m_root->addChild(ui::box({.out = &m_statusBox, .fill = colorSpecFromRole(ColorRole::SurfaceContainer)}));
-  m_statusBox->setRadii(Radii(Style::radiusMd, 0.0F, 0.0F, 0.0F));
+  m_statusBox->setStyleRadii(Radii(Style::radiusMd, 0.0F, 0.0F, 0.0F));
   m_root->addChild(ui::label({.out = &m_status, .fontSize = Style::fontSizeCaption, .fontFeatures = "tnum=1",
                               .color = colorSpecFromRole(ColorRole::OnSurfaceVariant), .maxLines = 1}));
 }
@@ -432,7 +432,7 @@ void Window::prepareFrame() {
           height - headerHeight - 2 * Style::spaceSm);
   }
   // Rounded where the pane meets the chrome: top left always, top right when the right bar shows.
-  m_pane->setRadii(Radii(Style::radiusLg, rightSide > 0.5F ? Style::radiusLg : 0.0F, 0.0F, 0.0F));
+  m_pane->setStyleRadii(Radii(Style::radiusLg, rightSide > 0.5F ? Style::radiusLg : 0.0F, 0.0F, 0.0F));
   place(renderer, *m_pane, left, headerHeight, mainWidth, height - headerHeight);
   place(renderer, *m_nav, left, headerHeight, mainWidth, navHeight);
   const float bodyTop = headerHeight + navHeight;
