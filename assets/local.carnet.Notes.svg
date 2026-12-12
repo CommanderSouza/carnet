@@ -1,34 +1,16 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
   <title>Carnet</title>
   <defs>
-    <linearGradient id="body" x1="18" y1="16" x2="110" y2="112" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#443b81"/>
-      <stop offset=".57" stop-color="#242058"/>
-      <stop offset="1" stop-color="#171540"/>
-    </linearGradient>
-    <linearGradient id="edge" x1="18" y1="16" x2="110" y2="112" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#dfdbff"/>
-      <stop offset=".52" stop-color="#aaa4f2"/>
-      <stop offset="1" stop-color="#6963ad"/>
-    </linearGradient>
     <linearGradient id="gold" x1="40" y1="26" x2="90" y2="100" gradientUnits="userSpaceOnUse">
       <stop stop-color="#fff8b3"/>
       <stop offset="1" stop-color="#ffc862"/>
     </linearGradient>
-    <radialGradient id="glow">
-      <stop stop-color="#ffda83" stop-opacity=".5"/>
-      <stop offset="1" stop-color="#ffda83" stop-opacity="0"/>
-    </radialGradient>
   </defs>
-  <circle cx="64" cy="66" r="50" fill="#151335"/>
-  <circle cx="64" cy="62" r="48" fill="url(#body)" stroke="#151335" stroke-width="5"/>
-  <circle cx="64" cy="62" r="47" fill="none" stroke="url(#edge)" stroke-width="2.5"/>
-  <path d="M30 42a40 40 0 0 1 16-14" fill="none" stroke="#e4e0ff" stroke-width="4" stroke-linecap="round" opacity=".55"/>
-  <ellipse cx="64" cy="62" rx="32" ry="38" fill="url(#glow)"/>
-  <rect x="38" y="27" width="54" height="72" rx="8" fill="#151335"/>
-  <rect x="40" y="25" width="50" height="68" rx="7" fill="url(#gold)"/>
-  <rect x="40" y="25" width="10" height="68" rx="5" fill="#e8a94a" opacity=".55"/>
-  <path d="M57 44h24M57 54h24M57 64h16" stroke="#b07a2a" stroke-width="3.5" stroke-linecap="round" opacity=".55"/>
-  <path d="M76 25v28l6-5 6 5V25z" fill="#c9c4fc" stroke="#151335" stroke-width="2.5" stroke-linejoin="round"/>
-  <circle cx="98" cy="30" r="3" fill="#fff59b"/>
+  <g transform="translate(64 64) scale(1.2) translate(-65 -62)">
+    <rect x="38" y="27" width="54" height="72" rx="8" fill="#151335"/>
+    <rect x="40" y="25" width="50" height="68" rx="7" fill="url(#gold)"/>
+    <rect x="40" y="25" width="10" height="68" rx="5" fill="#e8a94a" opacity=".55"/>
+    <path d="M57 44h24M57 54h24M57 64h16" stroke="#b07a2a" stroke-width="3.5" stroke-linecap="round" opacity=".55"/>
+    <path d="M76 25v28l6-5 6 5V25z" fill="#c9c4fc" stroke="#151335" stroke-width="2.5" stroke-linejoin="round"/>
+  </g>
 </svg>
