@@ -222,12 +222,8 @@ void Window::buildGraph() {
 }
 
 void Window::openGraph() {
-  // One graph tab is enough: switch to it if it is open.
-  for (std::size_t i = 0; i < m_tabs.size(); ++i) {
-    if (m_tabs[i].path == graphTab) {
-      selectTab(i);
-      return;
-    }
+  if (selectOpenTab(graphTab)) {
+    return;
   }
   if (tab().path.empty()) {
     open(graphTab);

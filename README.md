@@ -26,12 +26,13 @@ the same vault works in Obsidian on a phone and in Carnet here:
 
 ## The window
 
-- **Ribbon** (far left): new note, new folder, collapse all; then quick switcher, graph view, cards, command palette.
+- **Ribbon** (far left): new note, new folder, collapse all; then quick switcher, graph view, cards, command palette; Settings at the bottom.
 - **Sidebar**: Files, Search and Bookmarks, chosen at its top; the vault switcher at the bottom
   left lists your vaults with where they live, opens any folder as a vault, and **Manage
   vaults…** removes vaults from the list (their files stay). Drag a note, file or folder onto a
   folder in the tree to move it there, or onto empty space to move it to the top level.
-- **Tabs** in the header, one note each, with back and forward history; the menu at their right
+- **Tabs** in the header, one note each, with back and forward history; opening a note that
+  already has a tab switches to that tab; the menu at their right
   end lists open tabs, closes them all or bookmarks them. Middle-click a tab to close it.
 - **Right sidebar** (toggle at the top right): backlinks and unlinked mentions, outgoing links,
   the note's tags and properties (the whole vault's when no note is open), and the note's outline
@@ -55,9 +56,10 @@ the same vault works in Obsidian on a phone and in Carnet here:
   links. Right-click the text to copy a block, the block's Markdown or the whole note.
 - **Cards View** (ribbon or command palette): every note as a card with its title and first lines,
   like Google Keep, in as many columns as fit. Bookmarked notes sit in their own section on
-  top, the rest follow from the most recently changed. A folder button and a text filter at the
+  top, the rest follow from the most recently changed until you drag a card to another place,
+  which keeps that order (per vault). A folder button and a text filter at the
   top; click a card to open it, right-click for the note menu, where **Card color** gives a card the
-  palette's primary, secondary or tertiary colour (kept per vault). **Card size** makes a card Tall (30 lines instead of 10, long paragraphs uncut), Wide (two columns, handy for code and drawn tables) or Large (both); other cards keep packing around it. Hovering a card with the right
+  palette's primary, secondary or tertiary colour (kept per vault). Drag a card's bottom-right corner to resize it: the width snaps to whole columns and the height is free; the other cards pack around it, and **Reset card size** in the menu fits it to its text again. Hovering a card with the right
   sidebar open shows that note's backlinks, links, outline, tags and properties, and with no card hovered the sidebar lists every note, as in the graph. Both views remember their folder
   for each vault.
 
@@ -68,7 +70,7 @@ the same vault works in Obsidian on a phone and in Carnet here:
   lists, headings 1–6, body, quote); Insert (footnote, table, callout, rule, code and math
   blocks); cut, copy, paste and select all. Formats toggle: applying one twice removes it.
 - **Status bar**: backlinks, words and characters.
-- **Settings** (the gear at the bottom of the sidebar): font and size for the editing view and
+- **Settings** (the gear at the bottom of the ribbon): font and size for the editing view and
   for the reading view, and readable line length.
 - Notes save by themselves shortly after typing stops. Changes made by other apps (Obsidian,
   a sync client) are picked up within two seconds.

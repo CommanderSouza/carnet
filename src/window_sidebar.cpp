@@ -27,10 +27,7 @@ enum MenuId {
   CardColorPrimary,
   CardColorSecondary,
   CardColorTertiary,
-  CardSizeNormal = 30,
-  CardSizeTall,
-  CardSizeWide,
-  CardSizeLarge,
+  CardSizeReset = 30,
   OpenFolderVault = 50,
   ManageVaults,
   VaultBase = 100,
@@ -104,10 +101,6 @@ void Window::buildSidebar() {
                                   openMenu(Menu::Vault, {}, x, y);
                                 }}));
   m_vaultButton->setContentAlign(ButtonContentAlign::Start);
-  sidebar->addChild(ui::button({.out = &m_settingsButton, .glyph = "settings", .glyphSize = Style::baseGlyphSize,
-                                .controlHeight = Style::controlHeightSm, .variant = ButtonVariant::Ghost,
-                                .tooltip = "Settings", .minWidth = Style::controlHeightSm,
-                                .onClick = [this] { openDialog(Dialog::Settings); }}));
   sidebar->addChild(ui::button({.out = &m_helpButton, .glyph = "help", .glyphSize = Style::baseGlyphSize,
                                 .controlHeight = Style::controlHeightSm, .variant = ButtonVariant::Ghost,
                                 .tooltip = "Keyboard shortcuts (F1)", .minWidth = Style::controlHeightSm,
@@ -349,16 +342,10 @@ void Window::openMenu(Menu menu, std::string path, float x, float y) {
           entries.push_back({.id = id, .label = name, .radio = true, .toggleState = chosen == role ? 1 : 0,
                              .indicatorColor = colorSpecFromRole(role)});
         }
-        // And a size: more lines, two columns, or both.
-        const auto sized = m_cardSizes.find(path);
-        const auto size = sized != m_cardSizes.end() ? sized->second : CardSize::Normal;
-        entries.push_back({.label = "", .separator = true});
-        entries.push_back({.label = "Card size", .header = true});
-        for (const auto& [id, value, name] : {std::tuple{CardSizeNormal, CardSize::Normal, "Normal"},
-                                              std::tuple{CardSizeTall, CardSize::Tall, "Tall"},
-                                              std::tuple{CardSizeWide, CardSize::Wide, "Wide"},
-                                              std::tuple{CardSizeLarge, CardSize::Large, "Large"}}) {
-          entries.push_back({.id = id, .label = name, .radio = true, .toggleState = size == value ? 1 : 0});
+        // The size comes from dragging the card's corner; this puts it back.
+        if (m_cardLayouts.contains(path)) {
+          entries.push_back({.label = "", .separator = true});
+          entries.push_back({.id = CardSizeReset, .label = "Reset card size", .glyph = "arrows-diagonal-minimize"});
         }
       }
     }
@@ -536,15 +523,8 @@ void Window::openMenu(Menu menu, std::string path, float x, float y) {
           saveSettings();
           rebuildCards();
           break;
-        case CardSizeNormal:
-        case CardSizeTall:
-        case CardSizeWide:
-        case CardSizeLarge:
-          if (id == CardSizeNormal) {
-            m_cardSizes.erase(path);
-          } else {
-            m_cardSizes[path] = id == CardSizeTall ? CardSize::Tall : id == CardSizeWide ? CardSize::Wide : CardSize::Large;
-          }
+        case CardSizeReset:
+          m_cardLayouts.erase(path);
           saveSettings();
           rebuildCards();
           break;
@@ -736,6 +716,16 @@ void Window::moved(const std::string& from, const std::string& to) {
     cardColors[key] = role;
   }
   m_cardColors = std::move(cardColors);
+  std::map<std::string, CardLayout> cardLayouts;
+  for (const auto& [path, layout] : m_cardLayouts) {
+    auto key = path;
+    follow(key);
+    cardLayouts[key] = layout;
+  }
+  m_cardLayouts = std::move(cardLayouts);
+  for (auto& path : m_cardOrder) {
+    follow(path);
+  }
   try {
     if (m_vault->bookmarked(from)) {
       m_vault->setBookmarked(from, false);

@@ -140,7 +140,25 @@ Window::Note& Window::note(const std::string& path) {
   return it->second;
 }
 
+bool Window::selectOpenTab(const std::string& path) {
+  if (path.empty()) {
+    return false; // the new tab page may be open many times
+  }
+  for (std::size_t i = 0; i < m_tabs.size(); ++i) {
+    if (m_tabs[i].path == path) {
+      if (i != m_selected) {
+        selectTab(i);
+      }
+      return true;
+    }
+  }
+  return false;
+}
+
 void Window::newTab(std::string path) {
+  if (selectOpenTab(path)) {
+    return;
+  }
   if (!m_tabs.empty() && tab().mode == Mode::Edit && !m_shownPath.empty()) {
     tab().scroll = m_editor->documentScroll();
   }
@@ -225,14 +243,14 @@ void Window::rebuildTabs() {
 }
 
 void Window::open(const std::string& path, bool inNewTab) {
+  if (selectOpenTab(path)) {
+    return;
+  }
   if (inNewTab) {
     newTab(path);
     return;
   }
   auto& current = tab();
-  if (current.path == path) {
-    return;
-  }
   if (current.mode == Mode::Edit && !m_shownPath.empty()) {
     current.scroll = m_editor->documentScroll();
   }

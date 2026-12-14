@@ -273,6 +273,9 @@ void Window::buildHeader() {
   ribbon->addChild(iconButton(nullptr, "layout-grid", "Cards View", [this] { openCards(); }));
   ribbon->addChild(iconButton(nullptr, "command", "Command palette (Ctrl+P)",
                               [this] { openDialog(Dialog::Commands); }));
+  // Settings sits at the bottom of the ribbon, which stays when the sidebar is hidden.
+  ribbon->addChild(ui::box({.fill = clearColorSpec(), .flexGrow = 1.0F}));
+  ribbon->addChild(iconButton(nullptr, "settings", "Settings", [this] { openDialog(Dialog::Settings); }));
   m_root->addChild(std::move(ribbon));
 }
 
@@ -408,9 +411,8 @@ void Window::prepareFrame() {
     place(renderer, *m_searchInput, pad, (tools - button) / 2 + 2.0F, side - 2 * pad, button);
     place(renderer, *m_searchResults, 0, tools, sideBefore, std::max(1.0F, h - tools - footer));
     m_searchResults->setFrameSize(sideBefore, std::max(1.0F, h - tools - footer));
-    place(renderer, *m_vaultButton, pad, h - footer + (footer - button) / 2, side - 4 * pad - 2 * button, button);
-    place(renderer, *m_helpButton, side - 2 * (pad + button), h - footer + (footer - button) / 2, button, button);
-    place(renderer, *m_settingsButton, side - pad - button, h - footer + (footer - button) / 2, button, button);
+    place(renderer, *m_vaultButton, pad, h - footer + (footer - button) / 2, side - 3 * pad - button, button);
+    place(renderer, *m_helpButton, side - pad - button, h - footer + (footer - button) / 2, button, button);
     }
   }
 
@@ -750,7 +752,8 @@ void Window::openVault(const fs::path& root) {
   m_cardsFolder.clear();
   m_graphFolder.clear();
   m_cardColors.clear();
-  m_cardSizes.clear();
+  m_cardLayouts.clear();
+  m_cardOrder.clear();
   if (JsonParser* parser = json_parser_new(); json_parser_load_from_file(parser, settingsFile().c_str(), nullptr)) {
     JsonNode* node = json_parser_get_root(parser);
     JsonObject* object = node && JSON_NODE_HOLDS_OBJECT(node) ? json_node_get_object(node) : nullptr;
@@ -785,17 +788,34 @@ void Window::openVault(const fs::path& root) {
         }
         g_list_free(members);
       }
-      if (json_object_has_member(session, "cardSizes")) {
-        JsonObject* sizes = json_object_get_object_member(session, "cardSizes");
-        GList* members = sizes ? json_object_get_members(sizes) : nullptr;
+      // Card sizes and order, dropping notes that no longer exist.
+      if (json_object_has_member(session, "cardLayouts")) {
+        JsonObject* layouts = json_object_get_object_member(session, "cardLayouts");
+        GList* members = layouts ? json_object_get_members(layouts) : nullptr;
         for (GList* item = members; item; item = item->next) {
           const auto* path = static_cast<const char*>(item->data);
-          const auto size = cardSizeFromName(json_object_get_string_member_with_default(sizes, path, ""));
-          if (size && m_vault->exists(path)) {
-            m_cardSizes[path] = *size;
+          JsonNode* value = json_object_get_member(layouts, path);
+          if (!value || !JSON_NODE_HOLDS_OBJECT(value) || !m_vault->exists(path)) {
+            continue;
+          }
+          JsonObject* saved = json_node_get_object(value);
+          const CardLayout layout{
+              .span = static_cast<int>(std::clamp<gint64>(json_object_get_int_member_with_default(saved, "span", 1), 1, 12)),
+              .height = static_cast<float>(std::max<gint64>(0, json_object_get_int_member_with_default(saved, "height", 0)))};
+          if (layout.span > 1 || layout.height > 0.0F) {
+            m_cardLayouts[path] = layout;
           }
         }
         g_list_free(members);
+      }
+      if (json_object_has_member(session, "cardOrder")) {
+        JsonArray* order = json_object_get_array_member(session, "cardOrder");
+        for (guint i = 0; order && i < json_array_get_length(order); ++i) {
+          const char* path = json_array_get_string_element(order, i);
+          if (path && m_vault->exists(path)) {
+            m_cardOrder.emplace_back(path);
+          }
+        }
       }
       m_noteMode = json_object_get_boolean_member_with_default(session, "noteReading", false) ? Mode::Read
                                                                                               : Mode::Edit;
@@ -978,11 +998,19 @@ void Window::saveSettings() const {
     json_object_set_string_member(cardColors, path.c_str(), cardColorName(role));
   }
   json_object_set_object_member(session, "cardColors", cardColors);
-  JsonObject* cardSizes = json_object_new();
-  for (const auto& [path, size] : m_cardSizes) {
-    json_object_set_string_member(cardSizes, path.c_str(), cardSizeName(size));
+  JsonObject* cardLayouts = json_object_new();
+  for (const auto& [path, layout] : m_cardLayouts) {
+    JsonObject* item = json_object_new();
+    json_object_set_int_member(item, "span", layout.span);
+    json_object_set_int_member(item, "height", static_cast<gint64>(layout.height));
+    json_object_set_object_member(cardLayouts, path.c_str(), item);
   }
-  json_object_set_object_member(session, "cardSizes", cardSizes);
+  json_object_set_object_member(session, "cardLayouts", cardLayouts);
+  JsonArray* cardOrder = json_array_new();
+  for (const auto& path : m_cardOrder) {
+    json_array_add_string_element(cardOrder, path.c_str());
+  }
+  json_object_set_array_member(session, "cardOrder", cardOrder);
   json_object_set_boolean_member(session, "noteReading", m_noteMode == Mode::Read);
   json_object_set_object_member(sessions, m_vault->root().c_str(), session);
 

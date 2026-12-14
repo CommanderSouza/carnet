@@ -25,6 +25,7 @@ class Glyph;
 class Input;
 class InputArea;
 class Label;
+class ManualBox;
 class Node;
 class RenderContext;
 class Slider;
@@ -47,10 +48,12 @@ void collectTags(std::string_view text, std::map<std::string, int>& counts);
 // Card colours as saved in the settings: "primary", "secondary" or "tertiary".
 std::optional<ColorRole> cardColorFromName(std::string_view name);
 const char* cardColorName(ColorRole role);
-// How much room a card takes in Cards View: more lines (tall), two columns (wide), or both.
-enum class CardSize { Normal, Tall, Wide, Large };
-std::optional<CardSize> cardSizeFromName(std::string_view name);
-const char* cardSizeName(CardSize size);
+// A card's size in Cards View, set by dragging its corner: columns it spans, and a height in
+// pixels (0: as tall as its text).
+struct CardLayout {
+  int span = 1;
+  float height = 0.0F;
+};
 // A sidebar list row; `rightClick` gets the pointer position.
 std::unique_ptr<Button> listRow(std::string text, const char* glyph, float indent, bool selected,
                                 std::function<void()> click, std::function<void(float, float)> rightClick = nullptr);
@@ -184,9 +187,18 @@ private:
   void openCards();
   void rebuildCards();
   void layoutCards(Renderer& renderer, float x, float y, float width, float height);
+  // Places the cards: each goes, in order, where the columns it spans are lowest.
+  void packCards(Renderer& renderer);
+  // Card drag: a press on a card, then moving reorders it; a press on its corner resizes it.
+  void cardPressed(const std::string& path, bool corner);
+  void cardMotion();
+  void cardReleased();
+  void saveCardOrder();
 
   // window_notes.cpp
   void newTab(std::string path = {});
+  // Selects the tab already showing `path`, if there is one: a note or view is open only once.
+  bool selectOpenTab(const std::string& path);
   void selectTab(std::size_t index);
   void closeTab(std::size_t index);
   void rebuildTabs();
@@ -297,13 +309,37 @@ private:
   Box* m_cardsLayer = nullptr;
   Input* m_cardsFilter = nullptr;
   ScrollView* m_cardsScroll = nullptr;
-  std::vector<std::pair<Flex*, InputArea*>> m_cardAreas; // each card and the area that makes it clickable
+  struct Card {
+    std::string path;
+    bool pinned = false; // bookmarked: shown in the first section
+    Flex* box = nullptr;
+    InputArea* area = nullptr; // makes the whole card clickable
+    InputArea* corner = nullptr; // drag to resize
+    float x = 0.0F, y = 0.0F, w = 0.0F, h = 0.0F; // its slot on the board
+    float measuredW = -1.0F, measuredH = 0.0F;      // its text's height at a width, kept between packs
+  };
+  std::vector<Card> m_cards;      // in display order
+  ManualBox* m_cardBoard = nullptr; // the scrolled area the cards are placed on
+  Label* m_cardTitles[2] = {};      // "Bookmarked" and "Others", when both have cards
+  Box* m_cardSlot = nullptr;        // marks where the dragged card will land
+  Label* m_cardsEmpty = nullptr;
+  bool m_cardsPacked = false;
+  float m_cardColumnWidth = 1.0F;
   int m_cardColumns = 0;
+  int m_cardDrag = -1;        // the pressed card
+  bool m_cardResizing = false; // pressed on its corner
+  bool m_cardMoved = false;    // moved far enough to be a drag, not a click
+  float m_cardPressX = 0.0F;
+  float m_cardPressY = 0.0F;
+  float m_cardGrabX = 0.0F;    // moving: where the card was grabbed, from its top left;
+  float m_cardGrabY = 0.0F;    // resizing: its size when the drag started
+  std::string m_cardOver;      // the card last swapped with, so it is not swapped back at once
   Timer m_cardsTimer;
   std::string m_cardsFolder;
   // Card colors by note path: a palette accent role (Primary, Secondary or Tertiary).
   std::map<std::string, ColorRole> m_cardColors;
-  std::map<std::string, CardSize> m_cardSizes;
+  std::map<std::string, CardLayout> m_cardLayouts;
+  std::vector<std::string> m_cardOrder; // set by dragging; notes not in it come first, newest first
   Button* m_cardsFolderButton = nullptr;
   std::string m_graphFolder;
   Button* m_graphFolderButton = nullptr;
@@ -390,7 +426,6 @@ private:
   ScrollView* m_bookmarkList = nullptr;
   Button* m_vaultButton = nullptr;
   Button* m_helpButton = nullptr;
-  Button* m_settingsButton = nullptr;
   Box* m_divider = nullptr;
   // Main
   Box* m_pane = nullptr;      // the rounded surface the notes sit on
