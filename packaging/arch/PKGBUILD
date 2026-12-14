@@ -1,8 +1,8 @@
 # The AUR has an unrelated "carnet"; this package keeps the app and its files but not that name.
 pkgname=carnet-notes
 _name=carnet
-pkgver=0.9.8
-pkgrel=4
+pkgver=0.9.9
+pkgrel=1
 pkgdesc='Obsidian-compatible Markdown notes for Wayland with Noctalia UI'
 arch=('x86_64')
 license=('GPL-3.0-or-later' 'MIT')
