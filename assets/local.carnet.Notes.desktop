@@ -6,5 +6,5 @@ Exec=carnet
 Icon=local.carnet.Notes
 Terminal=false
 Categories=Office;TextEditor;
-Keywords=Notes;Markdown;Obsidian;Vault;Wiki;Knowledge;Journal;
+Keywords=Markdown;Obsidian;Vault;Wiki;Knowledge;Journal;
 StartupNotify=true
