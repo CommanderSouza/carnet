@@ -221,8 +221,9 @@ void Window::rebuildTabs() {
     palette.pressed = palette.hover;
     palette.disabled = palette.normal;
     auto name = ui::button({.text = title, .fontSize = Style::fontSizeCaption, .controlHeight = Style::controlHeightSm,
-                            .variant = ButtonVariant::Ghost, .tooltip = m_tabs[i].path, .paddingH = Style::spaceXs,
-                            .width = std::max(40.0F, m_tabWidth - Style::controlHeightSm - 2 * Style::spaceXs),
+                            .variant = ButtonVariant::Ghost, .tooltip = m_tabs[i].path,
+                            .maxWidth = std::max(40.0F, m_tabWidth - Style::controlHeightSm - 2 * Style::spaceXs),
+                            .paddingH = Style::spaceXs,
                             .onClick = [this, i] { DeferredCall::callLater([this, i] { selectTab(i); }); }});
     name->setContentAlign(ButtonContentAlign::Start);
     name->setCustomPalette(palette);

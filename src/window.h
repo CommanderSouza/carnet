@@ -288,7 +288,7 @@ private:
   Button* m_rightSort = nullptr;
   bool m_rightAllNotes = false; // the graph or Cards View lists every note while none is hovered
   bool m_rightByCount = false;
-  float m_tabWidth = 176.0F;      // shrinks as tabs are added
+  float m_tabWidth = 176.0F;      // widest a tab may be; shrinks as tabs are added
   Box* m_subFrame = nullptr;      // a submenu beside the menu
   ContextMenuControl* m_subMenu = nullptr;
   float m_subRowY = 0.0F;
