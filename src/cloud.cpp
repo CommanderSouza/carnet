@@ -40,6 +40,49 @@ std::vector<Point> hull(std::vector<Point> points) {
   return out;
 }
 
+// Distance from p to the segment a-b.
+float segmentDistance(const Point& p, const Point& a, const Point& b) {
+  const float dx = b.first - a.first;
+  const float dy = b.second - a.second;
+  const float length = dx * dx + dy * dy;
+  const float t = length > 0 ? std::clamp(((p.first - a.first) * dx + (p.second - a.second) * dy) / length, 0.0F, 1.0F)
+                             : 0.0F;
+  return std::hypot(p.first - a.first - t * dx, p.second - a.second - t * dy);
+}
+
+// The shortest lines joining all the notes (Prim's minimum spanning tree), as index pairs.
+std::vector<std::pair<std::size_t, std::size_t>> spine(const std::vector<Point>& points) {
+  const std::size_t n = points.size();
+  std::vector<std::pair<std::size_t, std::size_t>> out;
+  std::vector<bool> joined(n, false);
+  std::vector<float> best(n, std::numeric_limits<float>::max());
+  std::vector<std::size_t> from(n, 0);
+  std::size_t next = 0;
+  for (std::size_t round = 0; round < n; ++round) {
+    joined[next] = true;
+    if (round > 0) {
+      out.emplace_back(from[next], next);
+    }
+    const std::size_t at = next;
+    float nearest = std::numeric_limits<float>::max();
+    for (std::size_t i = 0; i < n; ++i) {
+      if (joined[i]) {
+        continue;
+      }
+      const float d = std::hypot(points[i].first - points[at].first, points[i].second - points[at].second);
+      if (d < best[i]) {
+        best[i] = d;
+        from[i] = at;
+      }
+      if (best[i] < nearest) {
+        nearest = best[i];
+        next = i;
+      }
+    }
+  }
+  return out;
+}
+
 } // namespace
 
 std::vector<Point> cloudOutline(const std::vector<Point>& points, float pad) {
@@ -85,6 +128,16 @@ std::vector<Point> cloudOutline(const std::vector<Point>& points, float pad) {
   }
   cx /= static_cast<float>(points.size());
   cy /= static_cast<float>(points.size());
+  // Points never come nearer than half a pad to the lines joining the notes, so the outline
+  // cannot pinch shut between two notes far apart.
+  const auto joins = spine(points);
+  const auto spineDistance = [&](const Point& p) {
+    float d = std::numeric_limits<float>::max();
+    for (const auto& [a, b] : joins) {
+      d = std::min(d, segmentDistance(p, points[a], points[b]));
+    }
+    return d;
+  };
   std::vector<float> sunk(line.size(), 0.0F);
   for (int s = 0; s < kSinkSteps; ++s) {
     for (std::size_t j = 0; j < line.size(); ++j) {
@@ -94,7 +147,8 @@ std::vector<Point> cloudOutline(const std::vector<Point>& points, float pad) {
         near = std::min(near, std::hypot(x - nx, y - ny));
       }
       const float toMiddle = std::hypot(cx - x, cy - y);
-      const float move = std::min({(near - pad) * 0.5F, 1.25F * pad - sunk[j], toMiddle * 0.5F});
+      const float move = std::min(
+          {(near - pad) * 0.5F, 1.25F * pad - sunk[j], toMiddle * 0.5F, spineDistance(line[j]) - pad * 0.5F});
       if (move <= 0.25F || toMiddle == 0.0F) {
         continue;
       }

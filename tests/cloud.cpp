@@ -2,6 +2,7 @@
 #include "cloud.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 
 int main() {
@@ -19,5 +20,9 @@ int main() {
               && std::ranges::any_of(line, [&](const auto& p) { return p.second > y; }),
           "note inside");
   }
+  // Two notes far apart keep a neck: the outline does not pinch shut between them.
+  const auto neck = carnet::cloudOutline({{0, 0}, {0, 400}}, 20.0F);
+  check(std::ranges::none_of(neck, [](const auto& p) { return p.second > 40 && p.second < 360 && std::abs(p.first) < 8; }),
+        "no pinch between two notes");
   return failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }
