@@ -1,12 +1,17 @@
 #include "window.h"
 
+#include "cloud.h"
+
 #include "core/deferred_call.h"
 #include "manual_layout.h"
 #include "ui/builders.h"
+#include "render/core/texture_manager.h"
+#include "ui/controls/image.h"
 #include "ui/controls/slider.h"
 #include "ui/controls/toggle.h"
 
 #include <algorithm>
+#include <cairo.h>
 #include <cmath>
 #include <linux/input-event-codes.h>
 #include <random>
@@ -242,7 +247,7 @@ void Window::rebuildGraph() {
     layer.removeChild(node.dot);
     layer.removeChild(node.label);
   }
-  for (Box* cloud : m_graphClouds) {
+  for (Image* cloud : m_graphClouds) {
     layer.removeChild(cloud);
   }
   for (const auto& [dot, label] : m_graphLegend) {
@@ -298,7 +303,7 @@ void Window::rebuildGraph() {
   }
   // Clouds sit under the links and dots; the legend sits above them.
   for (int g = 0; g < groupCount; ++g) {
-    auto cloud = ui::box({.out = nullptr, .fill = clearColorSpec()});
+    auto cloud = ui::image({.fit = ImageFit::Stretch});
     cloud->setHitTestVisible(false);
     m_graphClouds.push_back(cloud.get());
     layer.addChild(std::move(cloud));
@@ -667,11 +672,12 @@ void Window::layoutGraph(Renderer& renderer, float x, float y, float width, floa
                                      node.label->height()});
     }
   }
-  // A light cloud behind each folder's notes: a rounded box fitted to the group, turned along its
-  // longest direction, with the folder's name above it.
+  // A light cloud behind each folder's notes: a free outline that hugs them (see cloud.h), drawn
+  // with Cairo in white and tinted with the folder's colour, with the folder's name above it.
   const bool clouds = m_graphGrouped && m_graphCloudsOn && m_graphGroups.size() > 1;
+  const float scale = std::max(renderer.bufferScale().x, 1.0F);
   for (std::size_t g = 0; g < m_graphClouds.size(); ++g) {
-    Box* cloud = m_graphClouds[g];
+    Image* cloud = m_graphClouds[g];
     Label* name = m_graphCloudLabels[g];
     std::vector<std::pair<float, float>> points;
     float pad = 0.0F;
@@ -681,62 +687,70 @@ void Window::layoutGraph(Renderer& renderer, float x, float y, float width, floa
         pad = std::max(pad, dotRadius(node.degree) * m_graphZoom);
       }
     }
-    cloud->setVisible(clouds && !points.empty());
-    name->setVisible(clouds && !points.empty());
-    if (!clouds || points.empty()) {
+    pad += 18.0F * m_graphZoom;
+    const auto line = clouds ? cloudOutline(points, pad) : std::vector<std::pair<float, float>>{};
+    cloud->setVisible(!line.empty());
+    name->setVisible(!line.empty());
+    if (line.empty()) {
       continue;
     }
-    float mx = 0.0F;
-    float my = 0.0F;
-    for (const auto& [px, py] : points) {
-      mx += px;
-      my += py;
+    const auto [left, right] = std::ranges::minmax(line, {}, &std::pair<float, float>::first);
+    const auto [high, low] = std::ranges::minmax(line, {}, &std::pair<float, float>::second);
+    const float border = 1.5F;
+    const float x0 = std::floor(left.first - border);
+    const float y0 = std::floor(high.second - border);
+    const float w = std::ceil(right.first + border) - x0;
+    const float h = std::ceil(low.second + border) - y0;
+    const int pw = std::max(1, static_cast<int>(std::ceil(w * scale)));
+    const int ph = std::max(1, static_cast<int>(std::ceil(h * scale)));
+    cairo_surface_t* surface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, pw, ph);
+    cairo_t* cr = cairo_create(surface);
+    cairo_scale(cr, scale, scale);
+    // Quadratic curves through the midpoints, as cubic ones, so the outline has no corners.
+    const auto count = line.size();
+    const auto mid = [&](std::size_t j) {
+      const auto& [ax, ay] = line[j % count];
+      const auto& [bx, by] = line[(j + 1) % count];
+      return std::pair{(ax + bx) / 2 - x0, (ay + by) / 2 - y0};
+    };
+    auto [px, py] = mid(0);
+    cairo_move_to(cr, px, py);
+    for (std::size_t j = 1; j <= count; ++j) {
+      const float cx = line[j % count].first - x0;
+      const float cy = line[j % count].second - y0;
+      const auto [ex, ey] = mid(j);
+      cairo_curve_to(cr, px + 2.0F / 3 * (cx - px), py + 2.0F / 3 * (cy - py), ex + 2.0F / 3 * (cx - ex),
+                     ey + 2.0F / 3 * (cy - ey), ex, ey);
+      px = ex;
+      py = ey;
     }
-    mx /= static_cast<float>(points.size());
-    my /= static_cast<float>(points.size());
-    float sxx = 0.0F;
-    float syy = 0.0F;
-    float sxy = 0.0F;
-    for (const auto& [px, py] : points) {
-      sxx += (px - mx) * (px - mx);
-      syy += (py - my) * (py - my);
-      sxy += (px - mx) * (py - my);
+    cairo_close_path(cr);
+    cairo_set_source_rgba(cr, 1, 1, 1, 0.12);
+    cairo_fill_preserve(cr);
+    cairo_set_source_rgba(cr, 1, 1, 1, 0.55);
+    cairo_set_line_width(cr, border);
+    cairo_stroke(cr);
+    cairo_destroy(cr);
+    cairo_surface_flush(surface);
+    // Cairo keeps premultiplied BGRA; the image wants plain RGBA, and the colour comes from the tint.
+    const auto* data = cairo_image_surface_get_data(surface);
+    const int stride = cairo_image_surface_get_stride(surface);
+    std::vector<std::uint8_t> pixels(static_cast<std::size_t>(pw) * ph * 4, 255);
+    for (int row = 0; row < ph; ++row) {
+      for (int col = 0; col < pw; ++col) {
+        pixels[(static_cast<std::size_t>(row) * pw + col) * 4 + 3] = data[row * stride + col * 4 + 3];
+      }
     }
-    const float angle = points.size() > 1 ? 0.5F * std::atan2(2.0F * sxy, sxx - syy) : 0.0F;
-    const float ux = std::cos(angle);
-    const float uy = std::sin(angle);
-    float minU = 0.0F;
-    float maxU = 0.0F;
-    float minV = 0.0F;
-    float maxV = 0.0F;
-    float top = 1e9F;
-    for (const auto& [px, py] : points) {
-      const float u = (px - mx) * ux + (py - my) * uy;
-      const float v = -(px - mx) * uy + (py - my) * ux;
-      minU = std::min(minU, u);
-      maxU = std::max(maxU, u);
-      minV = std::min(minV, v);
-      maxV = std::max(maxV, v);
-      top = std::min(top, py);
-    }
-    pad += 18.0F * m_graphZoom;
-    const float w = maxU - minU + 2 * pad;
-    const float h = maxV - minV + 2 * pad;
-    const float cu = (minU + maxU) / 2;
-    const float cv = (minV + maxV) / 2;
-    const float cx = mx + cu * ux - cv * uy;
-    const float cy = my + cu * uy + cv * ux;
-    cloud->setFill(graphGroupColor(static_cast<int>(g), mix(0.12F, 0.04F)));
-    cloud->setBorder(graphGroupColor(static_cast<int>(g), mix(0.55F, 0.2F)), 1.5F);
-    cloud->setRadius(std::min(std::min(w, h) / 2, 40.0F * m_graphZoom + 8.0F));
-    cloud->arrange(renderer, {cx - w / 2, cy - h / 2, w, h});
-    cloud->setRotation(angle);
+    cairo_surface_destroy(surface);
+    cloud->setSourceRaw(renderer, pixels.data(), pixels.size(), pw, ph, pw * 4, PixmapFormat::RGBA);
+    cloud->setTint(resolveColorSpec(graphGroupColor(static_cast<int>(g), 1.0F)));
+    cloud->setOpacity(mix(1.0F, 0.35F));
+    cloud->arrange(renderer, {x0, y0, w, h});
     // The name sits just above the cloud's highest point.
-    const float halfHeight = (std::abs(w * std::sin(angle)) + std::abs(h * std::cos(angle))) / 2;
     name->setColor(graphGroupColor(static_cast<int>(g), mix(1.0F, 0.35F)));
     name->measure(renderer);
-    name->arrange(renderer, {cx - name->width() / 2, std::min(cy - halfHeight, top - pad) - name->height() - 2.0F,
-                             name->width(), name->height()});
+    name->arrange(renderer, {high.first - name->width() / 2, high.second - name->height() - 2.0F, name->width(),
+                             name->height()});
   }
   // The legend, top right: one coloured dot and name per folder.
   const bool legend = m_graphGrouped && m_graphGroups.size() > 1;

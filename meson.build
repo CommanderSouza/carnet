@@ -19,7 +19,7 @@ configure_file(output: 'carnet_config.h', configuration: conf)
 
 # Vault files and Markdown, without the UI, so tests link them alone.
 core_deps = [dependency('glib-2.0'), dependency('json-glib-1.0')]
-core_lib = static_library('carnet-core', ['src/vault.cpp', 'src/markdown.cpp'], dependencies: core_deps)
+core_lib = static_library('carnet-core', ['src/vault.cpp', 'src/markdown.cpp', 'src/cloud.cpp'], dependencies: core_deps)
 core_dep = declare_dependency(link_with: core_lib, include_directories: include_directories('src'),
   dependencies: core_deps)
 
@@ -39,4 +39,5 @@ install_data('LICENSE', toolkit.get_variable('luciole_license'),
 
 test('markdown', executable('markdown-test', 'tests/markdown.cpp', dependencies: [core_dep]))
 test('vault', executable('vault-test', 'tests/vault.cpp', dependencies: [core_dep]))
+test('cloud', executable('cloud-test', 'tests/cloud.cpp', dependencies: [core_dep]))
 test('cli', executable('cli-test', 'tests/cli.cpp', dependencies: [core_dep]), args: [carnet_exe])

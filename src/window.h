@@ -22,6 +22,7 @@ class Button;
 class ContextMenuControl;
 class Flex;
 class Glyph;
+class Image;
 class Input;
 class InputArea;
 class Label;
@@ -373,7 +374,7 @@ private:
   int m_graphMaxDegree = 0;
   // Groups are the top-level folders of the shown folder; "" holds the notes directly in it.
   std::vector<std::string> m_graphGroups;
-  std::vector<Box*> m_graphClouds;
+  std::vector<Image*> m_graphClouds; // drawn with Cairo, since the scene has no free shapes
   std::vector<std::pair<Box*, Label*>> m_graphLegend;
   std::vector<Label*> m_graphCloudLabels;
   Button* m_graphDisplayButton = nullptr;
