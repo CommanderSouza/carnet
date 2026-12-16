@@ -1,5 +1,7 @@
 #include "window.h"
 
+#include "table_view.h"
+
 #include "core/deferred_call.h"
 #include "core/text_clipboard.h"
 #include "cursor-shape-v1-client-protocol.h"
@@ -325,7 +327,9 @@ void Window::showCurrent() {
   m_nav->setVisible(!graph && !cards);
   m_welcome->setVisible(current.path.empty());
   m_editorLayer->setVisible(!empty && current.mode == Mode::Edit);
-  m_reader->setVisible(!empty && current.mode == Mode::Read);
+  const bool table = !empty && tableFormat().has_value();
+  m_reader->setVisible(!empty && current.mode == Mode::Read && !table);
+  m_table->setVisible(!empty && current.mode == Mode::Read && table);
   m_modeButton->setVisible(!empty);
   m_backButton->setEnabled(!current.back.empty());
   m_forwardButton->setEnabled(!current.forward.empty());
@@ -368,8 +372,10 @@ void Window::showCurrent() {
   }
   m_breadcrumb->setText(crumb);
   m_surface.setTitle(noteName(current.path));
-  m_modeButton->setGlyph(current.mode == Mode::Edit ? "book" : "pencil");
-  m_modeButton->setTooltip(current.mode == Mode::Edit ? "Reading view (Ctrl+E)" : "Edit (Ctrl+E)");
+  m_modeButton->setGlyph(current.mode == Mode::Read ? "pencil" : table ? "table" : "book");
+  m_modeButton->setTooltip(current.mode == Mode::Read ? "Edit (Ctrl+E)"
+                           : table                    ? "Table view (Ctrl+E)"
+                                                      : "Reading view (Ctrl+E)");
   auto& state = note(current.path);
   if (current.mode == Mode::Edit) {
     m_editor->setEnabled(true);
@@ -402,12 +408,21 @@ void Window::updateStatus() {
     m_surface.requestLayout();
     return;
   }
-  const auto [wordCount, characters] = md::counts(note(current.path).text);
   m_backlinkCount = m_vault->backlinks(current.path).size();
-  m_status->setText((std::format("{} backlink{}    {} word{}    {} character{}", m_backlinkCount,
-                                           m_backlinkCount == 1 ? "" : "s", wordCount, wordCount == 1 ? "" : "s",
-                                           characters, characters == 1 ? "" : "s")));
+  m_status->setText(statusText(note(current.path).text));
   m_surface.requestLayout();
+}
+
+std::string Window::statusText(const std::string& text) {
+  if (const auto format = tableFormat()) {
+    const auto shape = table::parse(text, *format);
+    const auto rows = shape.rows.empty() ? 0 : shape.rows.size() - 1;
+    return std::format("{} row{}    {} column{}", rows, rows == 1 ? "" : "s", shape.columns,
+                       shape.columns == 1 ? "" : "s");
+  }
+  const auto [wordCount, characters] = md::counts(text);
+  return std::format("{} backlink{}    {} word{}    {} character{}", m_backlinkCount, m_backlinkCount == 1 ? "" : "s",
+                     wordCount, wordCount == 1 ? "" : "s", characters, characters == 1 ? "" : "s");
 }
 
 void Window::edited(const std::string& text) {
@@ -422,10 +437,7 @@ void Window::edited(const std::string& text) {
   state.dirty = true;
   // Saved shortly after typing stops, like Obsidian; nothing to press.
   m_saveTimer.start(std::chrono::milliseconds(700), [this] { saveNow(); });
-  const auto [wordCount, characters] = md::counts(text);
-  m_status->setText((std::format("{} backlink{}    {} word{}    {} character{}", m_backlinkCount,
-                                           m_backlinkCount == 1 ? "" : "s", wordCount, wordCount == 1 ? "" : "s",
-                                           characters, characters == 1 ? "" : "s")));
+  m_status->setText(statusText(text));
   m_surface.requestLayout();
 }
 
@@ -506,6 +518,11 @@ void Window::setupReaderInput() {
 }
 
 void Window::rebuildReader() {
+  if (const auto format = tableFormat()) {
+    m_table->setText(note(tab().path).text, *format, m_readingFont, m_readingSize);
+    m_surface.requestLayout();
+    return;
+  }
   auto& content = *m_reader->content();
   while (!content.children().empty()) {
     content.removeChild(content.children().back().get());
@@ -570,6 +587,14 @@ void Window::rebuildReader() {
 
 bool Window::readerFocused() {
   return m_reader->visible() && !m_input.focusedArea();
+}
+
+std::optional<table::Format> Window::tableFormat() {
+  return specialTab(tab().path) ? std::nullopt : table::formatFor(tab().path);
+}
+
+bool Window::tableFocused() {
+  return m_table->visible() && !m_input.focusedArea();
 }
 
 bool Window::copySelection() {

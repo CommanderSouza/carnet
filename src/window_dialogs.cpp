@@ -396,6 +396,7 @@ void Window::filterDialog() {
     for (const auto& [action, keys] : std::initializer_list<std::pair<const char*, const char*>>{
              {"New note", "Ctrl+N"}, {"Quick switcher", "Ctrl+O"}, {"Command palette", "Ctrl+P / F10"},
              {"Toggle reading view", "Ctrl+E"}, {"Copy / select all in reading view", "Ctrl+C / Ctrl+A"},
+             {"Table view: select a row / copy it", "Arrows, Home, End / Ctrl+C"},
              {"Search all notes", "Ctrl+Shift+F"},
              {"Graph view / Cards View", "Ctrl+G / Ctrl+Shift+C"}, {"New tab / close tab", "Ctrl+T / Ctrl+W"},
              {"Next / previous tab", "Ctrl+Tab / Ctrl+Shift+Tab"}, {"Back / forward", "Alt+← / Alt+→"},

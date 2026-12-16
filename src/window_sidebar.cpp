@@ -199,7 +199,8 @@ void Window::refreshTree() {
                         if (std::exchange(m_dragSuppress, false)) {
                           return;
                         }
-                        if (kind.empty()) {
+                        if (kind.empty() || table::formatFor(path)) {
+                          // Notes, and TSV and CSV tables, open in Carnet.
                           DeferredCall::callLater([this, path] { open(path); });
                         } else if (kind == "canvas" || kind == "base") {
                           showNotice(std::format("{} files open in a later version of Carnet.",

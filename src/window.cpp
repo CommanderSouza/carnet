@@ -1,5 +1,7 @@
 #include "window.h"
 
+#include "table_view.h"
+
 #include "carnet_config.h"
 #include "core/deferred_call.h"
 #include "core/input/key_modifiers.h"
@@ -310,6 +312,10 @@ void Window::buildMain() {
   reader->content()->setGap(Style::spaceSm);
   m_root->addChild(std::move(reader));
   setupReaderInput();
+  auto table = std::make_unique<TableView>();
+  m_table = table.get();
+  m_table->setVisible(false);
+  m_root->addChild(std::move(table));
 
   auto action = [](const char* text, const char* glyph, const char* keys, std::function<void()> click) {
     return ui::row({.align = FlexAlign::Center, .gap = Style::spaceSm},
@@ -454,6 +460,11 @@ void Window::prepareFrame() {
   place(renderer, *m_reader, left, bodyTop, mainWidth, bodyHeight);
   m_reader->setFrameSize(mainWidth, bodyHeight);
   m_selection.relayout(renderer);
+  if (m_table->visible()) {
+    // A table uses the pane's full width: its columns need the room more than a line of text.
+    place(renderer, *m_table, left + Style::spaceLg, bodyTop + Style::spaceSm,
+          std::max(1.0F, mainWidth - 2 * Style::spaceLg), std::max(1.0F, bodyHeight - Style::spaceSm));
+  }
   // Resize handles on the inner edge of each open sidebar, once it has finished sliding.
   {
     const float edges[2] = {left, width - rightSide};
@@ -627,6 +638,9 @@ bool Window::shortcut(const KeyboardEvent& event) {
         openCards();
         return true;
       }
+      if (tableFocused()) {
+        return m_table->key(event.sym, event.modifiers);
+      }
       return readerFocused() && copySelection();
     case XKB_KEY_a:
       if (!shift && readerFocused()) {
@@ -701,6 +715,9 @@ void Window::key(const KeyboardEvent& event) {
   }
   if (event.sym == XKB_KEY_Escape && m_surface.fullscreen()) {
     m_surface.toggleFullscreen();
+    return;
+  }
+  if (tableFocused() && m_table->key(event.sym, event.modifiers)) {
     return;
   }
   m_input.keyEvent(event.sym, event.utf32, event.modifiers, true, event.preedit);

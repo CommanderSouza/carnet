@@ -56,6 +56,12 @@ the same vault works in Obsidian on a phone and in Carnet here:
   links. Select text with the mouse (drag, double-click a word, triple-click a paragraph) and
   copy it with Ctrl+C; Ctrl+A selects the whole note. Right-click for Copy, the block's
   Markdown or the whole note.
+- **Tables**: `.tsv` and `.csv` files in the vault open in Carnet too. Reading view shows them
+  as a table whose header row stays at the top while the rows scroll; only the rows on screen
+  are drawn, so files with thousands of rows stay smooth. Click a row or use the arrows,
+  Home and End to select one, and Ctrl+C copies it in the file's own format. CSV follows RFC
+  4180 (quoted fields may hold commas, quotes and line breaks). Edit mode shows the plain text,
+  and the status bar counts rows and columns. The parser and table view are shared with Lucarne.
 - **Cards View** (ribbon or command palette): every note as a card with its title and first lines,
   like Google Keep, in as many columns as fit. Bookmarked notes sit in their own section on
   top, the rest follow from the most recently changed until you drag a card to another place,
@@ -71,7 +77,7 @@ the same vault works in Obsidian on a phone and in Carnet here:
   strikethrough, highlight, code, math, comment, clear); Paragraph (bullet, numbered and task
   lists, headings 1–6, body, quote); Insert (footnote, table, callout, rule, code and math
   blocks); cut, copy, paste and select all. Formats toggle: applying one twice removes it.
-- **Status bar**: backlinks, words and characters.
+- **Status bar**: backlinks, words and characters (rows and columns for a table).
 - **Settings** (the gear at the bottom of the ribbon): font and size for the editing view and
   for the reading view, and readable line length.
 - Notes save by themselves shortly after typing stops. Changes made by other apps (Obsidian,
@@ -82,6 +88,7 @@ the same vault works in Obsidian on a phone and in Carnet here:
 | `Ctrl+N` / `Ctrl+O` / `Ctrl+P` | New note / quick switcher / command palette |
 | `Ctrl+E` | Toggle reading view |
 | `Ctrl+C` / `Ctrl+A` | Reading view: copy the selection / select all |
+| Arrows, `Home` / `End`, `Ctrl+C` | Table view: select a row, copy it |
 | `Ctrl+Shift+F` | Search all notes |
 | `Ctrl+G` / `Ctrl+Shift+C` | Graph view / Cards View |
 | `Ctrl+T` / `Ctrl+W` / `Ctrl+Tab` | New / close / next tab |

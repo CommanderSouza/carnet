@@ -3,6 +3,7 @@
 #include "core/timer_manager.h"
 #include "markdown.h"
 #include "reader_selection.h"
+#include "table.h"
 #include "render/animation/animation_manager.h"
 #include "render/scene/input_dispatcher.h"
 #include "ui/palette.h"
@@ -40,6 +41,8 @@ struct PointerEvent;
 typedef struct _XdpPortal XdpPortal;
 
 namespace carnet {
+
+class TableView;
 
 // "~/Cloud" for a folder in the home directory.
 std::string tildePath(const std::filesystem::path& path);
@@ -214,6 +217,11 @@ private:
   void rebuildReader();
   // The reading view shows and no text field has the keyboard, so Ctrl+C and Ctrl+A are its own.
   bool readerFocused();
+  // The current tab's file read as a table (.tsv, .csv), or nothing for a note.
+  std::optional<table::Format> tableFormat();
+  bool tableFocused();
+  // The status bar text for the current tab's text: counts for a note, its shape for a table.
+  std::string statusText(const std::string& text);
   bool copySelection();
   void addBlock(Flex& parent, const md::Block& block);
   void addRuns(Flex& parent, const std::vector<md::Run>& runs, float fontSize, bool bold, ColorRole color);
@@ -444,6 +452,7 @@ private:
   Box* m_editorLayer = nullptr;
   Input* m_editor = nullptr;
   ScrollView* m_reader = nullptr;
+  TableView* m_table = nullptr;
   Flex* m_welcome = nullptr;
   Label* m_status = nullptr;
   Flex* m_notice = nullptr;
