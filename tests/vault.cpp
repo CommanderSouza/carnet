@@ -73,6 +73,13 @@ int main() {
   const auto before = vault.fingerprint();
   vault.write("Address.md", "home, changed");
   check(vault.fingerprint() != before, "fingerprint notices changes");
+  // Files other than notes link by their full name from anywhere, like Obsidian's attachments.
+  vault.write("Lists/games.tsv", "title\tstore\n");
+  vault.write("Play.md", "see [[GAMES.tsv]]");
+  vault.scan();
+  check(vault.resolve("games.tsv") == "Lists/games.tsv", "file resolved by its full name");
+  check(!vault.resolve("games"), "a file is not found without its extension");
+  check(vault.backlinks("Lists/games.tsv") == std::vector<std::string>{"Play.md"}, "backlink to a table");
   fs::remove_all(root);
   return failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }

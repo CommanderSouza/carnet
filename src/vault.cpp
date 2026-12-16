@@ -331,6 +331,16 @@ std::optional<std::string> Vault::resolve(std::string_view target) const {
       best = &entry;
     }
   }
+  if (!best) {
+    // Other files ([[games.tsv]], [[photo.png]]) link by their full file name, as in Obsidian.
+    const auto file = lower(wanted.substr(wanted.rfind('/') + 1));
+    for (const auto& entry : m_entries) {
+      if (!entry.folder && !entry.kind.empty() && lower(entry.path.substr(entry.path.rfind('/') + 1)) == file
+          && (!best || entry.depth < best->depth)) {
+        best = &entry;
+      }
+    }
+  }
   return best ? std::optional<std::string>(best->path) : std::nullopt;
 }
 

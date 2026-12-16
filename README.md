@@ -17,7 +17,8 @@ the same vault works in Obsidian on a phone and in Carnet here:
 
 - Notes are `.md` files saved as typed, frontmatter included. Nothing is converted.
 - `[[Wikilinks]]`, `[[Note|alias]]`, `[[Note#Heading]]` and `![[embeds]]` resolve like
-  Obsidian's (exact path first, then by note name). Following a link to a missing note
+  Obsidian's (exact path first, then by note name, then other files by their full name, as in
+  `[[games.tsv]]`). Following a link to a missing note
   creates it.
 - Bookmarks are read from and written to `.obsidian/bookmarks.json`, groups included.
 - Deleted notes go to the vault's `.trash` folder, as with Obsidian's own trash.
@@ -61,7 +62,8 @@ the same vault works in Obsidian on a phone and in Carnet here:
   are drawn, so files with thousands of rows stay smooth. Click a row or use the arrows,
   Home and End to select one, and Ctrl+C copies it in the file's own format. CSV follows RFC
   4180 (quoted fields may hold commas, quotes and line breaks). Edit mode shows the plain text,
-  and the status bar counts rows and columns. The parser and table view are shared with Lucarne.
+  and the status bar counts rows and columns. Tables are dots in the graph view, linked to the
+  notes that mention them (`[[games.tsv]]`). The parser and table view are shared with Lucarne.
 - **Cards View** (ribbon or command palette): every note as a card with its title and first lines,
   like Google Keep, in as many columns as fit. Bookmarked notes sit in their own section on
   top, the rest follow from the most recently changed until you drag a card to another place,

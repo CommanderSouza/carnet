@@ -1,6 +1,7 @@
 #include "window.h"
 
 #include "cloud.h"
+#include "table.h"
 
 #include "core/deferred_call.h"
 #include "manual_layout.h"
@@ -274,11 +275,12 @@ void Window::rebuildGraph() {
   std::map<std::string, int> index;
   checkViewFolders();
   const auto inside = m_graphFolder.empty() ? std::string{} : m_graphFolder + "/";
-  // Each note's group is its first folder below the shown one.
+  // Each note's group is its first folder below the shown one. TSV and CSV tables open in
+  // Carnet, so they are dots too; other files are not.
   std::vector<std::pair<std::string, std::string>> found;
   std::set<std::string> groups;
   for (const auto& entry : m_vault->entries()) {
-    if (!entry.folder && entry.kind.empty() && entry.path.starts_with(inside)) {
+    if (!entry.folder && (entry.kind.empty() || table::formatFor(entry.path)) && entry.path.starts_with(inside)) {
       const auto rest = entry.path.substr(inside.size());
       const auto slash = rest.find('/');
       auto group = slash == std::string::npos ? std::string{} : rest.substr(0, slash);
@@ -313,6 +315,9 @@ void Window::rebuildGraph() {
   const std::size_t noteCount = m_graphNodes.size();
   for (std::size_t n = 0; n < noteCount; ++n) {
     const auto path = m_graphNodes[n].path; // a copy: tag nodes grow the vector
+    if (table::formatFor(path)) {
+      continue; // a table's cells are data, not links or tags
+    }
     std::string text;
     try {
       text = m_notes.contains(path) ? m_notes[path].text : m_vault->read(path);
