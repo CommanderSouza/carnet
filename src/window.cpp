@@ -309,6 +309,7 @@ void Window::buildMain() {
   reader->content()->setAlign(FlexAlign::Stretch);
   reader->content()->setGap(Style::spaceSm);
   m_root->addChild(std::move(reader));
+  setupReaderInput();
 
   auto action = [](const char* text, const char* glyph, const char* keys, std::function<void()> click) {
     return ui::row({.align = FlexAlign::Center, .gap = Style::spaceSm},
@@ -452,11 +453,7 @@ void Window::prepareFrame() {
   m_reader->content()->setPadding(0.0F, sidePad - Style::spaceSm, 0.0F, sidePad - Style::spaceSm);
   place(renderer, *m_reader, left, bodyTop, mainWidth, bodyHeight);
   m_reader->setFrameSize(mainWidth, bodyHeight);
-  if (m_readerArea) {
-    // The right-click area covers the whole note, however long.
-    const auto* content = m_reader->content();
-    m_readerArea->arrange(renderer, {0, 0, content->width(), std::max(content->height(), bodyHeight)});
-  }
+  m_selection.relayout(renderer);
   // Resize handles on the inner edge of each open sidebar, once it has finished sliding.
   {
     const float edges[2] = {left, width - rightSide};
@@ -628,6 +625,13 @@ bool Window::shortcut(const KeyboardEvent& event) {
     case XKB_KEY_c:
       if (shift) {
         openCards();
+        return true;
+      }
+      return readerFocused() && copySelection();
+    case XKB_KEY_a:
+      if (!shift && readerFocused()) {
+        m_selection.selectAll(m_surface.renderTarget().renderer());
+        m_surface.requestLayout();
         return true;
       }
       return false;

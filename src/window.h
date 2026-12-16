@@ -2,6 +2,7 @@
 
 #include "core/timer_manager.h"
 #include "markdown.h"
+#include "reader_selection.h"
 #include "render/animation/animation_manager.h"
 #include "render/scene/input_dispatcher.h"
 #include "ui/palette.h"
@@ -209,7 +210,11 @@ private:
   // remember: a choice the user made (Ctrl+E, the mode button), kept for notes opened from views.
   void setMode(Mode mode, bool remember = true);
   void showCurrent();
+  void setupReaderInput();
   void rebuildReader();
+  // The reading view shows and no text field has the keyboard, so Ctrl+C and Ctrl+A are its own.
+  bool readerFocused();
+  bool copySelection();
   void addBlock(Flex& parent, const md::Block& block);
   void addRuns(Flex& parent, const std::vector<md::Run>& runs, float fontSize, bool bold, ColorRole color);
   void updateStatus();
@@ -296,14 +301,14 @@ private:
   float m_menuFrameX = 0.0F;
   float m_menuFrameY = 0.0F;
   std::vector<std::pair<int, Node*>> m_headings; // reading view: source line -> heading node
-  // Reading view blocks, for copying: the node, its visible text and its Markdown source.
+  // Reading view blocks, for copying: the node and its Markdown source.
   struct ReaderBlock {
     Node* node = nullptr;
-    std::string plain;
     std::string source;
   };
   std::vector<ReaderBlock> m_readerBlocks;
-  InputArea* m_readerArea = nullptr;
+  ReaderSelection m_selection;
+  bool m_readerDragging = false;
   int m_readerMenuBlock = -1;
   std::size_t m_backlinkCount = 0;
   // Cards

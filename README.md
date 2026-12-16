@@ -53,7 +53,9 @@ the same vault works in Obsidian on a phone and in Carnet here:
 
 - **Edit / Reading** toggle (Ctrl+E): the editor shows the Markdown with colours; reading view
   renders headings, lists, clickable tasks, callouts, quotes, tables, code, properties and
-  links. Right-click the text to copy a block, the block's Markdown or the whole note.
+  links. Select text with the mouse (drag, double-click a word, triple-click a paragraph) and
+  copy it with Ctrl+C; Ctrl+A selects the whole note. Right-click for Copy, the block's
+  Markdown or the whole note.
 - **Cards View** (ribbon or command palette): every note as a card with its title and first lines,
   like Google Keep, in as many columns as fit. Bookmarked notes sit in their own section on
   top, the rest follow from the most recently changed until you drag a card to another place,
@@ -79,6 +81,7 @@ the same vault works in Obsidian on a phone and in Carnet here:
 | --- | --- |
 | `Ctrl+N` / `Ctrl+O` / `Ctrl+P` | New note / quick switcher / command palette |
 | `Ctrl+E` | Toggle reading view |
+| `Ctrl+C` / `Ctrl+A` | Reading view: copy the selection / select all |
 | `Ctrl+Shift+F` | Search all notes |
 | `Ctrl+G` / `Ctrl+Shift+C` | Graph view / Cards View |
 | `Ctrl+T` / `Ctrl+W` / `Ctrl+Tab` | New / close / next tab |

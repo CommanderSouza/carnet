@@ -1,5 +1,5 @@
 project('carnet', 'c', 'cpp',
-  version : '0.9.12',
+  version : '0.9.13',
   meson_version: '>=1.3',
   default_options: ['cpp_std=c++23', 'warning_level=2', 'buildtype=release'],
 )
@@ -25,7 +25,8 @@ core_dep = declare_dependency(link_with: core_lib, include_directories: include_
 
 carnet_exe = executable('carnet',
   ['src/main.cpp', 'src/cli.cpp', 'src/clipboard.cpp', 'src/window.cpp', 'src/window_sidebar.cpp', 'src/window_notes.cpp',
-   'src/window_dialogs.cpp', 'src/window_panels.cpp', 'src/window_graph.cpp', 'src/window_format.cpp', 'src/window_cards.cpp'],
+   'src/window_dialogs.cpp', 'src/window_panels.cpp', 'src/window_graph.cpp', 'src/window_format.cpp', 'src/window_cards.cpp',
+   'src/reader_selection.cpp'],
   dependencies: [toolkit.get_variable('carnet_ui_dep'), core_dep, dependency('libportal'), dependency('wayland-client'), dependency('pangocairo')],
   install: true,
 )

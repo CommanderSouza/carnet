@@ -457,15 +457,26 @@ void Window::openMenu(Menu menu, std::string path, float x, float y) {
     break;
   }
   case Menu::Reader: {
-    // Copying from the reading view: the block under the pointer, or the whole note.
+    // Copying from the reading view: the selection, the block under the pointer, or the whole note.
     const bool block = m_readerMenuBlock >= 0 && static_cast<std::size_t>(m_readerMenuBlock) < m_readerBlocks.size();
-    entries.push_back({.id = 1, .label = "Copy text", .enabled = block, .glyph = "copy"});
+    entries.push_back({.id = 1, .label = "Copy", .enabled = !m_selection.empty(), .glyph = "copy", .shortcut = "Ctrl+C"});
+    entries.push_back({.id = 4, .label = "Select all", .glyph = "select-all", .shortcut = "Ctrl+A"});
+    entries.push_back({.label = "", .separator = true});
     entries.push_back({.id = 2, .label = "Copy as Markdown", .enabled = block, .glyph = "markdown"});
     entries.push_back({.label = "", .separator = true});
     entries.push_back({.id = 3, .label = "Copy whole note", .glyph = "file-text"});
     m_menu->setOnActivate([this](const ContextMenuControlEntry& entry) {
       const int id = entry.id;
       closeMenu();
+      if (id == 1) {
+        copySelection();
+        return;
+      }
+      if (id == 4) {
+        m_selection.selectAll(m_surface.renderTarget().renderer());
+        m_surface.requestLayout();
+        return;
+      }
       auto* clipboard = Input::textClipboard();
       if (!clipboard) {
         return;
@@ -474,8 +485,7 @@ void Window::openMenu(Menu menu, std::string path, float x, float y) {
       if (id == 3) {
         text = note(tab().path).text;
       } else if (m_readerMenuBlock >= 0 && static_cast<std::size_t>(m_readerMenuBlock) < m_readerBlocks.size()) {
-        const auto& chosen = m_readerBlocks[static_cast<std::size_t>(m_readerMenuBlock)];
-        text = id == 1 ? chosen.plain : chosen.source;
+        text = m_readerBlocks[static_cast<std::size_t>(m_readerMenuBlock)].source;
       }
       while (!text.empty() && text.back() == '\n') {
         text.pop_back();

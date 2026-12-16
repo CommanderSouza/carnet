@@ -1,6 +1,8 @@
 #include "window.h"
 
 #include "core/deferred_call.h"
+#include "core/text_clipboard.h"
+#include "cursor-shape-v1-client-protocol.h"
 #include "ui/builders.h"
 #include "ui/controls/button.h"
 #include "ui/controls/input.h"
@@ -13,46 +15,6 @@
 
 namespace carnet {
 namespace {
-
-std::string plainText(std::string_view markup);
-
-// What a reading view block says, as plain text, for "Copy text".
-std::string blockText(const md::Block& block) {
-  const auto runsText = [](const std::vector<md::Run>& runs) {
-    std::string out;
-    for (const auto& run : runs) {
-      out += plainText(run.markup);
-    }
-    return out;
-  };
-  switch (block.kind) {
-  case md::Block::Kind::ListItem: {
-    std::string prefix(static_cast<std::size_t>(block.level) * 2, ' ');
-    prefix += block.task >= 0 ? (block.task == 1 ? "☑ " : "☐ ") : block.marker == "•" ? "• " : block.marker + " ";
-    return prefix + runsText(block.runs);
-  }
-  case md::Block::Kind::Callout: return block.title + (block.runs.empty() ? "" : "\n" + runsText(block.runs));
-  case md::Block::Kind::Code: return block.code;
-  case md::Block::Kind::Table: {
-    std::string out;
-    for (const auto& row : block.rows) {
-      for (std::size_t c = 0; c < row.size(); ++c) {
-        out += (c ? "\t" : "") + runsText(row[c]);
-      }
-      out += "\n";
-    }
-    return out;
-  }
-  case md::Block::Kind::Properties: {
-    std::string out;
-    for (const auto& [key, value] : block.properties) {
-      out += key + ": " + value + "\n";
-    }
-    return out;
-  }
-  default: return runsText(block.runs);
-  }
-}
 
 // Visible text of a small piece of our own markup: tags dropped, entities decoded.
 std::string plainText(std::string_view markup) {
@@ -497,6 +459,52 @@ void Window::newNote(std::string folder) {
   openDialog(Dialog::NewNote, std::move(folder));
 }
 
+void Window::setupReaderInput() {
+  // The scroll view's viewport holds the whole note, so a press anywhere on it but a link or a
+  // checkbox lands here: dragging selects text (instead of dragging the page) and a right-click
+  // offers to copy. The wheel and the scrollbar still scroll.
+  auto* viewport = static_cast<InputArea*>(m_reader->content()->parent());
+  viewport->setAcceptedButtons(InputArea::buttonMask({BTN_LEFT, BTN_RIGHT}));
+  viewport->setCursorShape(WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_TEXT);
+  viewport->setOnMotion([this, viewport](const InputArea::PointerData& event) {
+    if (m_readerDragging) {
+      // Motion events carry local coordinates only.
+      float x = 0.0F;
+      float y = 0.0F;
+      Node::absolutePosition(viewport, x, y);
+      m_selection.drag(m_surface.renderTarget().renderer(), x + event.localX, y + event.localY);
+      m_surface.requestLayout();
+    }
+  });
+  viewport->setOnPress([this](const InputArea::PointerData& event) {
+    if (event.button == BTN_LEFT) {
+      m_readerDragging = event.pressed;
+      if (event.pressed) {
+        m_input.setFocus(nullptr); // Ctrl+C now copies the selection
+        m_selection.press(m_surface.renderTarget().renderer(), event.sceneX, event.sceneY, event.time);
+        m_surface.requestLayout();
+      }
+      return;
+    }
+    if (!event.pressed) {
+      return;
+    }
+    m_readerMenuBlock = -1;
+    for (std::size_t i = 0; i < m_readerBlocks.size(); ++i) {
+      float x = 0.0F;
+      float y = 0.0F;
+      Node::absolutePosition(m_readerBlocks[i].node, x, y);
+      if (event.sceneY >= y - 4.0F && event.sceneY <= y + m_readerBlocks[i].node->height() + 4.0F) {
+        m_readerMenuBlock = static_cast<int>(i);
+        break;
+      }
+    }
+    const float x = event.sceneX;
+    const float y = event.sceneY;
+    DeferredCall::callLater([this, x, y] { openMenu(Menu::Reader, {}, x, y); });
+  });
+}
+
 void Window::rebuildReader() {
   auto& content = *m_reader->content();
   while (!content.children().empty()) {
@@ -504,31 +512,8 @@ void Window::rebuildReader() {
   }
   m_headings.clear();
   m_readerBlocks.clear();
+  m_selection.reset(); // the labels go with the old view
   const auto& text = note(tab().path).text;
-  // Underneath everything: a right-click anywhere on the text offers to copy it. Links and
-  // checkboxes keep their own clicks, as they sit above.
-  content.addChild(ui::inputArea({
-      .out = &m_readerArea, .acceptedButtons = InputArea::buttonMask(BTN_RIGHT),
-      .onPress = [this](const InputArea::PointerData& event) {
-        if (!event.pressed) {
-          return;
-        }
-        m_readerMenuBlock = -1;
-        for (std::size_t i = 0; i < m_readerBlocks.size(); ++i) {
-          float x = 0.0F;
-          float y = 0.0F;
-          Node::absolutePosition(m_readerBlocks[i].node, x, y);
-          if (event.sceneY >= y - 4.0F && event.sceneY <= y + m_readerBlocks[i].node->height() + 4.0F) {
-            m_readerMenuBlock = static_cast<int>(i);
-            break;
-          }
-        }
-        const float x = event.sceneX;
-        const float y = event.sceneY;
-        DeferredCall::callLater([this, x, y] { openMenu(Menu::Reader, {}, x, y); });
-      },
-  }));
-  m_readerArea->setParticipatesInLayout(false);
   // Each block's Markdown runs from its first line to the line before the next block.
   std::vector<std::string_view> lines;
   for (std::size_t start = 0; start <= text.size();) {
@@ -565,7 +550,7 @@ void Window::rebuildReader() {
       list = nullptr;
       addBlock(content, block);
       if (!content.children().empty()) {
-        m_readerBlocks.push_back({content.children().back().get(), blockText(block), sourceOf(index)});
+        m_readerBlocks.push_back({content.children().back().get(), sourceOf(index)});
       }
       continue;
     }
@@ -576,10 +561,25 @@ void Window::rebuildReader() {
       content.addChild(std::move(group));
     }
     addBlock(*list, block);
-    m_readerBlocks.push_back({list->children().back().get(), blockText(block), sourceOf(index)});
+    m_readerBlocks.push_back({list->children().back().get(), sourceOf(index)});
   }
+  m_selection.collect(content);
   m_reader->setScrollOffset(0.0F);
   m_surface.requestLayout();
+}
+
+bool Window::readerFocused() {
+  return m_reader->visible() && !m_input.focusedArea();
+}
+
+bool Window::copySelection() {
+  auto* clipboard = Input::textClipboard();
+  auto text = m_selection.text(m_surface.renderTarget().renderer());
+  if (!clipboard || text.empty()) {
+    return false;
+  }
+  clipboard->setClipboardText(std::move(text));
+  return true;
 }
 
 void Window::addRuns(Flex& parent, const std::vector<md::Run>& runs, float fontSize, bool bold, ColorRole color) {
@@ -738,6 +738,7 @@ void Window::addBlock(Flex& parent, const md::Block& block) {
                              .fill = colorSpecFromRole(ColorRole::SurfaceContainerLow), .styleRadius = Style::radiusMd});
     for (std::size_t r = 0; r < block.rows.size(); ++r) {
       auto line = ui::row({.align = FlexAlign::Start, .gap = Style::spaceMd, .padding = Style::spaceXs});
+      m_selection.setRowJoin(line.get(), "\t"); // cells copy as tab-separated values
       for (const auto& cell : block.rows[r]) {
         auto content = ui::column({.align = FlexAlign::Stretch, .flexGrow = 1.0F});
         addRuns(*content, cell, body * 0.94F, r == 0, ColorRole::OnSurface);
@@ -755,13 +756,14 @@ void Window::addBlock(Flex& parent, const md::Block& block) {
     auto card = ui::column({.align = FlexAlign::Stretch, .gap = Style::spaceXs, .padding = Style::spaceMd,
                             .fill = colorSpecFromRole(ColorRole::SurfaceContainerLow), .styleRadius = Style::radiusMd});
     for (const auto& [name, value] : block.properties) {
-      card->addChild(ui::row({.align = FlexAlign::Start, .gap = Style::spaceMd},
+      auto* row = card->addChild(ui::row({.align = FlexAlign::Start, .gap = Style::spaceMd},
                              ui::label({.text = name, .fontSize = Style::fontSizeCaption,
                                         .color = colorSpecFromRole(ColorRole::OnSurfaceVariant), .width = 130.0F,
                                         .maxLines = 1, .ellipsize = TextEllipsize::End}),
                              ui::label({.text = value, .fontSize = Style::fontSizeCaption,
                                         .color = colorSpecFromRole(ColorRole::OnSurface), .maxLines = 4,
                                         .flexGrow = 1.0F})));
+      m_selection.setRowJoin(row, ": "); // a property copies as it is written
     }
     parent.addChild(std::move(card));
     break;
