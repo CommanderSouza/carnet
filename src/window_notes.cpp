@@ -551,13 +551,10 @@ void Window::rebuildReader() {
     }
     return out;
   };
-  // The note name as a title, like Obsidian's inline title.
-  Label* title = nullptr;
-  content.addChild(ui::label({.out = &title, .text = noteName(tab().path), .fontSize = m_readingSize * 1.4F,
-                              .fontWeight = FontWeight::Bold, .color = colorSpecFromRole(ColorRole::OnSurface),
-                              .maxLines = 3}));
-  if (!m_readingFont.empty()) {
-    title->setFontFamily(m_readingFont);
+  // No title at the top: the note's name is already on its tab, and edit mode shows none either.
+  if (blocks.empty()) {
+    content.addChild(ui::label({.text = "This note is empty.", .fontSize = m_readingSize,
+                                .color = colorSpecFromRole(ColorRole::OnSurfaceVariant)}));
   }
   // Consecutive list items share a tight group, so lists read as one block, like Obsidian's.
   Flex* list = nullptr;
