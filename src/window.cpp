@@ -298,7 +298,9 @@ void Window::buildMain() {
   editor->setSurfaceOpacity(0.0F); // the pane shows through, the same as in reading view
   editor->setHorizontalPadding(Style::spaceSm);
   editor->setLineEnding("\n");
-  editor->setHighlight([this](std::string_view text) { return md::highlight(text, colors()); });
+  editor->setHighlight([this](std::string_view text, std::size_t from, std::size_t to) {
+    return md::highlight(text, colors(), from, to);
+  });
   editor->setOnChange([this](const std::string& text) { edited(text); });
   m_editorLayer->addChild(std::move(editor));
   m_root->addChild(std::move(layer));

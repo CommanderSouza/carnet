@@ -44,9 +44,9 @@ struct Block {
 std::size_t frontmatterEnd(std::string_view text);
 std::vector<Block> parse(std::string_view text, const Colors& colors);
 std::vector<Run> parseInline(std::string_view text, const Colors& colors);
-// Pango markup for the editor: same text, coloured (no size or weight changes, so the
-// caret stays where the plain text puts it).
-std::string highlight(std::string_view text, const Colors& colors);
+// Pango markup for text[from, to) in the editor: same text, coloured (no size or weight changes,
+// so the caret stays where the plain text puts it). Only the lines in range are coloured.
+std::string highlight(std::string_view text, const Colors& colors, std::size_t from, std::size_t to);
 // Words and characters of the body, as Obsidian's status bar counts them.
 std::pair<int, int> counts(std::string_view text);
 // Flips "- [ ]" and "- [x]" on a 0-based line; returns the text unchanged otherwise.

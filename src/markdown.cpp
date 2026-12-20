@@ -459,76 +459,108 @@ std::vector<Block> parse(std::string_view text, const Colors& colors) {
   return blocks;
 }
 
-std::string highlight(std::string_view text, const Colors& colors) {
-  std::string out;
-  const auto lines = splitLines(text);
-  const auto bodyStart = frontmatterEnd(text);
-  std::size_t offset = 0;
-  bool code = false;
-  for (std::size_t i = 0; i < lines.size(); ++i) {
-    const auto line = lines[i];
-    const auto t = trim(line);
-    std::string language;
-    if (offset < bodyStart) {
-      out += span(colors.muted, escape(line));
-    } else if (fence(line, language)) {
-      code = !code;
-      out += span(colors.muted, escape(line));
-    } else if (code) {
-      out += span(colors.code, escape(line));
-    } else if (t.starts_with('#') && t.find_first_not_of('#') != std::string_view::npos
-               && t[t.find_first_not_of('#')] == ' ') {
-      out += span(colors.accent, escape(line));
-    } else if (t.starts_with('>')) {
-      out += span(colors.muted, escape(line));
-    } else {
-      // Inline: links, tags and code in colour; markers dimmed.
-      std::string row;
-      std::size_t k = 0;
-      while (k < line.size()) {
-        const auto rest = line.substr(k);
-        std::size_t end = std::string_view::npos;
-        std::string color;
-        if (rest.starts_with("[[") || rest.starts_with("![[")) {
-          end = rest.find("]]");
-          end = end == std::string_view::npos ? end : end + 2;
-          color = colors.accent;
-        } else if (rest.front() == '`') {
-          end = rest.find('`', 1);
-          end = end == std::string_view::npos ? end : end + 1;
-          color = colors.code;
-        } else if (rest.front() == '#' && rest.size() > 1 && isTagChar(static_cast<unsigned char>(rest[1]))
-                   && (k == 0 || line[k - 1] == ' ')) {
-          end = 1;
-          while (end < rest.size() && isTagChar(static_cast<unsigned char>(rest[end]))) {
-            ++end;
-          }
-          color = colors.tag;
-        } else if (rest.starts_with("http://") || rest.starts_with("https://")) {
-          end = rest.find_first_of(" \t)>");
-          end = end == std::string_view::npos ? rest.size() : end;
-          color = colors.accent;
-        } else if (rest.starts_with("**") || rest.starts_with("==") || rest.starts_with("~~")) {
-          end = 2;
-          color = colors.muted;
+namespace {
+
+struct ColorRun {
+  std::size_t start = 0;
+  std::size_t end = 0;
+  std::string_view color;
+};
+
+// The coloured runs of one line starting at byte `base`; plain stretches get no run.
+void lineRuns(std::string_view line, std::size_t base, bool frontmatter, bool code, bool isFence,
+              const Colors& colors, std::vector<ColorRun>& runs) {
+  const auto t = trim(line);
+  const auto whole = [&](std::string_view color) { runs.push_back({base, base + line.size(), color}); };
+  if (frontmatter || isFence) {
+    whole(colors.muted);
+  } else if (code) {
+    whole(colors.code);
+  } else if (t.starts_with('#') && t.find_first_not_of('#') != std::string_view::npos
+             && t[t.find_first_not_of('#')] == ' ') {
+    whole(colors.accent);
+  } else if (t.starts_with('>')) {
+    whole(colors.muted);
+  } else {
+    // Inline: links, tags and code in colour; markers dimmed.
+    std::size_t k = 0;
+    while (k < line.size()) {
+      const auto rest = line.substr(k);
+      std::size_t end = std::string_view::npos;
+      std::string_view color;
+      if (rest.starts_with("[[") || rest.starts_with("![[")) {
+        end = rest.find("]]");
+        end = end == std::string_view::npos ? end : end + 2;
+        color = colors.accent;
+      } else if (rest.front() == '`') {
+        end = rest.find('`', 1);
+        end = end == std::string_view::npos ? end : end + 1;
+        color = colors.code;
+      } else if (rest.front() == '#' && rest.size() > 1 && isTagChar(static_cast<unsigned char>(rest[1]))
+                 && (k == 0 || line[k - 1] == ' ')) {
+        end = 1;
+        while (end < rest.size() && isTagChar(static_cast<unsigned char>(rest[end]))) {
+          ++end;
         }
-        if (end != std::string_view::npos && !color.empty()) {
-          row += span(color, escape(rest.substr(0, end)));
-          k += end;
-        } else {
-          auto next = rest.find_first_of("[!`#h*=~", 1);
-          next = next == std::string_view::npos ? rest.size() : next;
-          row += escape(rest.substr(0, next));
-          k += next;
-        }
+        color = colors.tag;
+      } else if (rest.starts_with("http://") || rest.starts_with("https://")) {
+        end = rest.find_first_of(" \t)>");
+        end = end == std::string_view::npos ? rest.size() : end;
+        color = colors.accent;
+      } else if (rest.starts_with("**") || rest.starts_with("==") || rest.starts_with("~~")) {
+        end = 2;
+        color = colors.muted;
       }
-      out += row;
+      if (end != std::string_view::npos && !color.empty()) {
+        runs.push_back({base + k, base + k + end, color});
+        k += end;
+      } else {
+        const auto next = rest.find_first_of("[!`#h*=~", 1);
+        k += next == std::string_view::npos ? rest.size() : next;
+      }
     }
-    if (i + 1 < lines.size()) {
-      out += '\n';
-    }
-    offset += line.size() + 1;
   }
+}
+
+} // namespace
+
+std::string highlight(std::string_view text, const Colors& colors, std::size_t from, std::size_t to) {
+  to = std::min(to, text.size());
+  from = std::min(from, to);
+  const auto bodyStart = frontmatterEnd(text);
+  std::vector<ColorRun> runs;
+  bool code = false;
+  std::string language;
+  // Lines before the range are only checked for code fences, which carry state to later lines.
+  for (std::size_t offset = 0; offset <= text.size();) {
+    const auto newline = text.find('\n', offset);
+    const auto lineEnd = newline == std::string_view::npos ? text.size() : newline;
+    const auto line = text.substr(offset, lineEnd - offset);
+    const bool frontmatter = offset < bodyStart;
+    const bool isFence = !frontmatter && fence(line, language);
+    if (lineEnd >= from) {
+      lineRuns(line, offset, frontmatter, code, isFence, colors, runs);
+    }
+    code = isFence ? !code : code;
+    if (newline == std::string_view::npos || lineEnd >= to) {
+      break;
+    }
+    offset = newline + 1;
+  }
+  std::string out;
+  out.reserve(to - from + 256);
+  std::size_t at = from;
+  for (const auto& run : runs) {
+    const auto start = std::max(run.start, from);
+    const auto end = std::min(run.end, to);
+    if (start >= end) {
+      continue;
+    }
+    out += escape(text.substr(at, start - at));
+    out += span(run.color, escape(text.substr(start, end - start)));
+    at = end;
+  }
+  out += escape(text.substr(at, to - at));
   return out;
 }
 

@@ -42,8 +42,18 @@ int main() {
   const auto [words, characters] = counts("---\na: b\n---\nhello wide world");
   check(words == 3 && characters == 16, "counts skip frontmatter");
 
-  const auto marked = highlight("# H\ntext [[L]]", colors);
+  const std::string_view note = "# H\ntext [[L]]";
+  const auto marked = highlight(note, colors, 0, note.size());
   check(marked.find("<span foreground=\"#aaaaff\"># H</span>") != std::string::npos, "heading colour");
   check(marked.find("[[L]]</span>") != std::string::npos, "link colour");
+  // The editor asks only for the rows on screen, which may start and end mid-line.
+  const std::string_view line = "see [[Link]] & more";
+  check(highlight(line, colors, 6, 19) == "<span foreground=\"#aaaaff\">Link]]</span> &amp; more", "range cuts a run");
+  check(highlight(line, colors, 0, 3) == "see", "range before any run");
+  const std::string_view fenced = "```\n# not a heading\n```\n# H";
+  const auto inside = highlight(fenced, colors, 4, 19);
+  check(inside.find("<span foreground=\"" + colors.code + "\"># not a heading</span>") == 0, "fence state before range");
+  check(highlight(fenced, colors, 24, 27).find("#aaaaff") != std::string::npos, "heading after fence");
+  check(highlight("---\na: b\n---\nx", colors, 4, 8).find(colors.muted) != std::string::npos, "frontmatter in range");
   return failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }
