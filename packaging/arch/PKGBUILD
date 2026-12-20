@@ -10,6 +10,7 @@ conflicts=('carnet') # both install /usr/bin/carnet
 depends=(
   'cairo' 'fontconfig' 'freetype2' 'glib2' 'glibc' 'harfbuzz' 'hicolor-icon-theme' 'libgcc' 'libglvnd'
   'libstdc++' 'libxkbcommon' 'pango' 'json-glib' 'libportal' 'wayland'
+  'tomlplusplus'
 )
 makedepends=('meson' 'ninja' 'nlohmann-json' 'pkgconf' 'stb' 'tomlplusplus' 'wayland-protocols')
 checkdepends=('desktop-file-utils')
