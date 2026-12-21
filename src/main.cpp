@@ -1,5 +1,6 @@
 #include "app/main_loop.h"
 #include "noctalia_corners.h"
+#include "picture_decoder.h"
 #include "app/palette_watcher.h"
 #include "carnet_config.h"
 #include "clipboard.h"
@@ -13,6 +14,7 @@
 #include "event_loop/glib_poll_source.h"
 #include "event_loop/timer_poll_source.h"
 #include "render/gl_shared_context.h"
+#include "render/core/async_texture_cache.h"
 #include "render/render_context.h"
 #include "render/text/system_font.h"
 #include "ui/controls/input.h"
@@ -114,11 +116,21 @@ int main(int argc, char* argv[]) {
     renderer.setTextFontFamily(text::resolveFontFamily(""));
     renderer.setTextScale(text::currentSystemFont().textScale(Style::fontSizeBody));
 
+    // Pictures in notes decode on worker threads and upload in the shared GL context.
+    setImageDecoder(std::make_unique<carnet::PictureDecoder>());
+    AsyncTextureCache textures;
+    textures.initialize(&graphics);
+    renderer.setAsyncTextureCache(&textures);
+    struct TextureBinding {
+      RenderContext& renderer;
+      ~TextureBinding() { renderer.setAsyncTextureCache(nullptr); }
+    } textureBinding{renderer};
+
     carnet::Window window(connection, renderer, textInput, vault);
     TimerPollSource timers;
     DeferredCallPollSource deferred;
     KeyRepeatPollSource repeat(connection);
-    MainLoop loop(connection, {&glib, &timers, &deferred, &repeat}, [&window] { return window.running(); });
+    MainLoop loop(connection, {&glib, &timers, &deferred, &repeat, &textures}, [&window] { return window.running(); });
     loop.run();
   } catch (const std::exception& error) {
     std::println(stderr, "carnet: {}", error.what());

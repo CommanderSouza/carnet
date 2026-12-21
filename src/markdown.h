@@ -18,12 +18,14 @@ struct Colors {
   std::string highlight; // ==highlight== background
 };
 
-// A piece of a rendered line: Pango markup, or a link the reader can click.
+// A piece of a rendered line: Pango markup, a link the reader can click, or a picture.
 struct Run {
-  enum class Kind { Text, WikiLink, Url, Tag };
+  enum class Kind { Text, WikiLink, Url, Tag, Image };
   Kind kind = Kind::Text;
-  std::string markup; // Pango markup for Text; the shown label for links
-  std::string target; // note target, URL or tag
+  std::string markup; // Pango markup for Text; the shown label for links; the alt text for images
+  std::string target; // note target, URL or tag; for images the file as written ("a.png", "img/a%20b.png")
+  int width = 0;      // images: "|300" or "|300x200" asks for this size in pixels (0: natural)
+  int height = 0;
 };
 
 struct Block {

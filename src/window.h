@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/timer_manager.h"
+#include "attachments.h"
 #include "markdown.h"
 #include "reader_selection.h"
 #include "table.h"
@@ -43,6 +44,8 @@ typedef struct _XdpPortal XdpPortal;
 namespace carnet {
 
 class TableView;
+class Clipboard;
+struct Picture;
 
 // "~/Cloud" for a folder in the home directory.
 std::string tildePath(const std::filesystem::path& path);
@@ -214,6 +217,7 @@ private:
   void setMode(Mode mode, bool remember = true);
   void showCurrent();
   void setupReaderInput();
+  void readerClicked(float sceneY);
   void rebuildReader();
   // The reading view shows and no text field has the keyboard, so Ctrl+C and Ctrl+A are its own.
   bool readerFocused();
@@ -225,6 +229,27 @@ private:
   bool copySelection();
   void addBlock(Flex& parent, const md::Block& block);
   void addRuns(Flex& parent, const std::vector<md::Run>& runs, float fontSize, bool bold, ColorRole color);
+  void addImage(Flex& parent, const md::Run& run);
+  // Sizes the reading view's pictures to their own size or the column, and the block being
+  // edited in place to its text. Called from layout.
+  void fitReader(float column);
+  // Reading view, edited in place like Obsidian's Live Preview: a click on a block turns it into
+  // its Markdown, which goes back into the note as it is typed.
+  void editBlock(std::size_t index, std::optional<std::size_t> caret = std::nullopt);
+  void editNewBlock(); // a new paragraph at the end of the note
+  void insertInlineEditor(Flex& parent, Node* replaced, const std::string& source, std::optional<std::size_t> caret);
+  void inlineChanged(const std::string& text);
+  // Shows the block rendered again; returns how many lines the edit added (or took away).
+  std::ptrdiff_t finishInlineEdit();
+  // Closes the editor without a rebuild, when the view goes to another note or mode.
+  void dropInlineEdit();
+  // Pictures, kept like Obsidian's attachments: pasted, dropped or picked files go in the vault's
+  // attachment folder and are embedded where the caret is.
+  bool pastePicture();
+  void insertPictures(const Picture& picture, std::optional<std::size_t> afterBlock = std::nullopt);
+  void insertEmbeds(const std::string& embeds, std::optional<std::size_t> afterBlock);
+  void chooseImage(std::optional<std::size_t> afterBlock = std::nullopt);
+  void pictureDropped(Picture picture, float x, float y);
   void updateStatus();
   void edited(const std::string& text);
   void saveNow();
@@ -313,8 +338,31 @@ private:
   struct ReaderBlock {
     Node* node = nullptr;
     std::string source;
+    std::size_t first = 0; // its source lines: [first, last)
+    std::size_t last = 0;
   };
   std::vector<ReaderBlock> m_readerBlocks;
+  struct ReaderImage {
+    Image* image = nullptr;
+    int width = 0; // asked for in the note ("|300"), 0: the picture's own
+    int height = 0;
+  };
+  std::vector<ReaderImage> m_readerImages;
+  float m_readerColumn = readableWidth;
+  std::string m_readerPath; // the note the reading view shows, to keep its scroll on a rebuild
+  std::optional<float> m_readerScroll; // put back once the rebuilt view is laid out
+  // The block being edited in place: an editor over its lines [first, first + count).
+  struct InlineEdit {
+    Input* input = nullptr;
+    std::string path;
+    std::size_t first = 0;
+    std::size_t count = 0;
+    std::size_t original = 0; // its line count before the edit
+    bool fresh = false; // a new paragraph at the end, not yet separated from the one before
+  };
+  std::optional<InlineEdit> m_inline;
+  int m_inlineGeneration = 0;
+  Clipboard* m_clipboard = nullptr;
   ReaderSelection m_selection;
   bool m_readerDragging = false;
   int m_readerMenuBlock = -1;

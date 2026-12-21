@@ -1,5 +1,7 @@
 #include "markdown.h"
 
+#include "attachments.h"
+
 #include <glib.h>
 
 #include <algorithm>
@@ -116,6 +118,22 @@ struct InlineParser {
           const auto bar = inside.find('|');
           auto target = std::string(inside.substr(0, std::min(bar, inside.find('#'))));
           auto label = bar == std::string_view::npos ? std::string(inside) : std::string(inside.substr(bar + 1));
+          if (embed && attach::isImage(target)) {
+            // ![[photo.png]], ![[photo.png|300]] or ![[photo.png|300x200]]: the picture itself.
+            Run image{Run::Kind::Image, escape(target), target};
+            if (bar != std::string_view::npos) {
+              if (const auto size = attach::parseSize(inside.substr(bar + 1))) {
+                image.width = size->width;
+                image.height = size->height;
+              } else {
+                image.markup = escape(inside.substr(bar + 1));
+              }
+            }
+            flush();
+            runs.push_back(std::move(image));
+            i += end + 2;
+            continue;
+          }
           if (bar == std::string_view::npos) {
             // [[Note#Heading]] shows as "Note > Heading", like Obsidian.
             if (const auto hash = label.find('#'); hash != std::string::npos) {
@@ -125,6 +143,26 @@ struct InlineParser {
           flush();
           runs.push_back({Run::Kind::WikiLink, escape(label), target});
           i += end + 2;
+          continue;
+        }
+      }
+      if (rest.starts_with("![")) {
+        // ![alt](path), ![alt|300](path) or ![300](path): a Markdown image, like Obsidian's.
+        const auto close = rest.find("](");
+        const auto end = close == std::string_view::npos ? close : rest.find(')', close + 2);
+        if (end != std::string_view::npos && rest.substr(0, end).find('\n') == std::string_view::npos) {
+          auto alt = rest.substr(2, close - 2);
+          Run image{Run::Kind::Image, {}, std::string(trim(rest.substr(close + 2, end - close - 2)))};
+          const auto bar = alt.rfind('|');
+          if (const auto size = attach::parseSize(bar == std::string_view::npos ? alt : alt.substr(bar + 1))) {
+            image.width = size->width;
+            image.height = size->height;
+            alt = bar == std::string_view::npos ? std::string_view{} : alt.substr(0, bar);
+          }
+          image.markup = escape(alt);
+          flush();
+          runs.push_back(std::move(image));
+          i += end + 1;
           continue;
         }
       }
@@ -336,11 +374,20 @@ std::vector<Block> parse(std::string_view text, const Colors& colors) {
       ++index;
       continue;
     }
-    if (t.starts_with("![[") && t.ends_with("]]")) {
-      endParagraph();
-      blocks.push_back({.kind = Block::Kind::Embed, .line = lineNumber, .runs = parseInline(t, colors)});
-      ++index;
-      continue;
+    if (t.starts_with("![")) {
+      // A line of nothing but embeds and pictures stands as its own block.
+      auto runs = parseInline(t, colors);
+      const bool only = std::ranges::all_of(runs, [](const Run& run) {
+        return run.kind == Run::Kind::Image || (run.kind == Run::Kind::WikiLink)
+            || (run.kind == Run::Kind::Text && trim(run.markup).empty());
+      });
+      if (only && (t.ends_with("]]") || t.ends_with(")"))) {
+        endParagraph();
+        std::erase_if(runs, [](const Run& run) { return run.kind == Run::Kind::Text; });
+        blocks.push_back({.kind = Block::Kind::Embed, .line = lineNumber, .runs = std::move(runs)});
+        ++index;
+        continue;
+      }
     }
     if (t.starts_with('>')) {
       endParagraph();

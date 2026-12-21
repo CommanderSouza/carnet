@@ -1,14 +1,14 @@
 # The AUR has an unrelated "carnet"; this package keeps the app and its files but not that name.
 pkgname=carnet-notes
 _name=carnet
-pkgver=0.9.17
+pkgver=0.9.18
 pkgrel=1
 pkgdesc='Obsidian-compatible Markdown notes for Wayland with Noctalia UI'
 arch=('x86_64')
 license=('GPL-3.0-or-later' 'MIT')
 conflicts=('carnet') # both install /usr/bin/carnet
 depends=(
-  'cairo' 'fontconfig' 'freetype2' 'glib2' 'glibc' 'harfbuzz' 'hicolor-icon-theme' 'libgcc' 'libglvnd'
+  'cairo' 'fontconfig' 'freetype2' 'gdk-pixbuf2' 'glib2' 'glibc' 'harfbuzz' 'hicolor-icon-theme' 'libgcc' 'libglvnd'
   'libstdc++' 'libxkbcommon' 'pango' 'json-glib' 'libportal' 'wayland'
   'tomlplusplus'
 )

@@ -1,4 +1,5 @@
 #include "window.h"
+#include "clipboard.h"
 
 #include "table_view.h"
 
@@ -89,6 +90,17 @@ Window::Window(WaylandConnection& connection, RenderContext& renderer, TextInput
       saveNow();
     }
   });
+
+  // Pictures come from the clipboard and from drops; the clipboard is ours (see clipboard.h).
+  m_clipboard = dynamic_cast<Clipboard*>(Input::textClipboard());
+  if (m_clipboard) {
+    std::weak_ptr<int> lifetime = m_lifetime;
+    m_clipboard->setOnDrop([this, lifetime](Picture picture, float x, float y) {
+      if (!lifetime.expired()) {
+        pictureDropped(std::move(picture), x, y);
+      }
+    });
+  }
 
   loadSettings();
   if (!vault.empty()) {
@@ -461,6 +473,11 @@ void Window::prepareFrame() {
   m_reader->content()->setPadding(0.0F, sidePad - Style::spaceSm, 0.0F, sidePad - Style::spaceSm);
   place(renderer, *m_reader, left, bodyTop, mainWidth, bodyHeight);
   m_reader->setFrameSize(mainWidth, bodyHeight);
+  if (m_readerScroll && m_reader->visible()) {
+    m_reader->setScrollOffset(*m_readerScroll); // after a rebuild of the same note, where it was
+    m_readerScroll.reset();
+  }
+  fitReader(column);
   m_selection.relayout(renderer);
   if (m_table->visible()) {
     // A table uses the pane's full width: its columns need the room more than a line of text.
@@ -630,6 +647,7 @@ bool Window::shortcut(const KeyboardEvent& event) {
     case XKB_KEY_o: openDialog(Dialog::Switcher); return true;
     case XKB_KEY_p: openDialog(Dialog::Commands); return true;
     case XKB_KEY_e: setMode(tab().mode == Mode::Edit ? Mode::Read : Mode::Edit); return true;
+    case XKB_KEY_v: return !shift && pastePicture(); // text is pasted by the editor itself
     case XKB_KEY_t: newTab(); return true;
     case XKB_KEY_w: closeTab(m_selected); return true;
     case XKB_KEY_q: m_surface.close(); return true;

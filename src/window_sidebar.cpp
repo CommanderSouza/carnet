@@ -466,9 +466,23 @@ void Window::openMenu(Menu menu, std::string path, float x, float y) {
     entries.push_back({.id = 2, .label = "Copy as Markdown", .enabled = block, .glyph = "markdown"});
     entries.push_back({.label = "", .separator = true});
     entries.push_back({.id = 3, .label = "Copy whole note", .glyph = "file-text"});
+    entries.push_back({.label = "", .separator = true});
+    entries.push_back({.id = 5, .label = "Edit block", .enabled = block, .glyph = "pencil"});
+    entries.push_back({.id = 6, .label = "Insert picture…", .glyph = "photo"});
     m_menu->setOnActivate([this](const ContextMenuControlEntry& entry) {
       const int id = entry.id;
       closeMenu();
+      if (id == 5 || id == 6) {
+        const auto index = m_readerMenuBlock >= 0 ? std::optional(static_cast<std::size_t>(m_readerMenuBlock)) : std::nullopt;
+        DeferredCall::callLater([this, id, index] {
+          if (id == 6) {
+            chooseImage(index);
+          } else if (index && !m_inline) {
+            editBlock(*index);
+          }
+        });
+        return;
+      }
       if (id == 1) {
         copySelection();
         return;

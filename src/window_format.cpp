@@ -44,6 +44,7 @@ enum EditorMenu {
   Rule,
   CodeBlock,
   MathBlock,
+  InsertPicture,
 };
 
 // The Markdown prefix a line starts with: heading, list, task or quote marker.
@@ -165,6 +166,7 @@ void Window::openSubmenu(int id, float rowY) {
     entries.push_back({.id = Quote, .label = "Quote", .radio = true, .toggleState = kind == Quote ? 1 : 0, .glyph = "blockquote"});
   } else if (id == InsertMenu) {
     entries = {
+        {.id = InsertPicture, .label = "Picture…", .glyph = "photo"},
         {.id = Footnote, .label = "Footnote", .glyph = "note"},
         {.id = Table, .label = "Table", .glyph = "table"},
         {.id = Callout, .label = "Callout", .glyph = "info-circle"},
@@ -316,10 +318,15 @@ void Window::format(int id) {
   case Rule: insertSnippet(lineBreak + "\n---\n"); break;
   case CodeBlock: insertSnippet(lineBreak + "```\n", "\n```\n"); break;
   case MathBlock: insertSnippet(lineBreak + "$$\n", "\n$$\n"); break;
+  case InsertPicture: chooseImage(); break;
   case Cut: editorKey(XKB_KEY_x); break;
   case Copy: editorKey(XKB_KEY_c); break;
   case Paste:
-  case PastePlain: editorKey(XKB_KEY_v); break; // the editor only ever pastes plain text
+    if (!pastePicture()) {
+      editorKey(XKB_KEY_v);
+    }
+    break;
+  case PastePlain: editorKey(XKB_KEY_v); break; // the editor itself pastes plain text only
   case SelectAll: m_editor->selectAll(); break;
   default:
     if (id >= Heading1 && id < Heading1 + 6) {

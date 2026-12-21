@@ -296,7 +296,8 @@ void Window::openLink(const md::Run& run) {
     setPanel(Panel::Search);
     refreshSearch();
     return;
-  case md::Run::Kind::Text: return;
+  case md::Run::Kind::Text:
+  case md::Run::Kind::Image: return;
   }
 }
 
@@ -319,6 +320,9 @@ void Window::setMode(Mode mode, bool remember) {
 
 void Window::showCurrent() {
   const auto& current = tab();
+  if (m_inline && (m_inline->path != current.path || current.mode != Mode::Read)) {
+    dropInlineEdit();
+  }
   const bool graph = current.path == graphTab;
   const bool cards = current.path == cardsTab;
   const bool empty = current.path.empty() || graph || cards;
@@ -495,6 +499,8 @@ void Window::setupReaderInput() {
         m_input.setFocus(nullptr); // Ctrl+C now copies the selection
         m_selection.press(m_surface.renderTarget().renderer(), event.sceneX, event.sceneY, event.time);
         m_surface.requestLayout();
+      } else if (m_selection.empty()) {
+        readerClicked(event.sceneY);
       }
       return;
     }
@@ -517,18 +523,86 @@ void Window::setupReaderInput() {
   });
 }
 
+void Window::readerClicked(float sceneY) {
+  // A click that selected nothing edits the block under it, as in Obsidian's Live Preview; below
+  // the last block it starts a new paragraph. A block being edited goes back to its rendering.
+  std::optional<std::size_t> target;
+  bool below = true;
+  for (std::size_t i = 0; i < m_readerBlocks.size(); ++i) {
+    Node* node = m_readerBlocks[i].node;
+    if (!node->visible()) {
+      continue;
+    }
+    float x = 0.0F;
+    float y = 0.0F;
+    Node::absolutePosition(node, x, y);
+    if (sceneY >= y - 4.0F && sceneY <= y + node->height() + 4.0F) {
+      target = i;
+    }
+    below = below && sceneY > y + node->height() + 4.0F;
+  }
+  if (m_inline && m_inline->input) {
+    float x = 0.0F;
+    float y = 0.0F;
+    Node::absolutePosition(m_inline->input, x, y);
+    below = below && sceneY > y + m_inline->input->height() + 4.0F;
+  }
+  const auto first = target ? std::optional(m_readerBlocks[*target].first) : std::nullopt;
+  DeferredCall::callLater([this, first, below] {
+    std::optional<std::size_t> edited;
+    std::ptrdiff_t delta = 0;
+    if (m_inline) {
+      edited = m_inline->fresh ? std::nullopt : std::optional(m_inline->first);
+      const bool wasFresh = m_inline->fresh;
+      delta = finishInlineEdit();
+      if (below && wasFresh) {
+        return; // a click under a new, empty paragraph just closes it
+      }
+    }
+    if (below) {
+      editNewBlock();
+      return;
+    }
+    if (!first) {
+      return;
+    }
+    auto line = static_cast<std::ptrdiff_t>(*first);
+    if (edited && *first > *edited) {
+      line += delta; // the edit above moved this block
+    }
+    for (std::size_t i = 0; i < m_readerBlocks.size(); ++i) {
+      if (static_cast<std::ptrdiff_t>(m_readerBlocks[i].first) == line) {
+        editBlock(i);
+        return;
+      }
+    }
+  });
+}
+
 void Window::rebuildReader() {
   if (const auto format = tableFormat()) {
     m_table->setText(note(tab().path).text, *format, m_readingFont, m_readingSize);
     m_surface.requestLayout();
     return;
   }
+  // A block being edited stays in edit across a rebuild (an outside change, a ticked task).
+  std::optional<std::pair<std::size_t, std::size_t>> resume;
+  if (m_inline) {
+    if (m_inline->path == tab().path && m_inline->input && !m_inline->fresh) {
+      resume.emplace(m_inline->first, m_inline->input->cursorOffset());
+    }
+    dropInlineEdit();
+  }
+  const bool sameNote = m_readerPath == tab().path;
+  m_readerScroll = sameNote ? m_reader->scrollOffset() : 0.0F;
+  m_readerPath = tab().path;
   auto& content = *m_reader->content();
   while (!content.children().empty()) {
     content.removeChild(content.children().back().get());
   }
   m_headings.clear();
   m_readerBlocks.clear();
+  m_readerImages.clear();
   m_selection.reset(); // the labels go with the old view
   const auto& text = note(tab().path).text;
   // Each block's Markdown runs from its first line to the line before the next block.
@@ -539,17 +613,21 @@ void Window::rebuildReader() {
     start = end + 1;
   }
   const auto blocks = md::parse(text, colors());
-  const auto sourceOf = [&](std::size_t index) {
+  const auto rangeOf = [&](std::size_t index) {
     const auto first = static_cast<std::size_t>(std::max(blocks[index].line, 0));
     auto last = index + 1 < blocks.size() ? static_cast<std::size_t>(blocks[index + 1].line) : lines.size();
     while (last > first + 1 && (last - 1 >= lines.size() || lines[last - 1].find_first_not_of(" \t\r") == std::string_view::npos)) {
       --last;
     }
+    return std::pair{first, std::min(last, lines.size())};
+  };
+  const auto blockOf = [&](Node* node, std::size_t index) {
+    const auto [first, last] = rangeOf(index);
     std::string out;
-    for (auto i = first; i < last && i < lines.size(); ++i) {
+    for (auto i = first; i < last; ++i) {
       out += std::string(lines[i]) + "\n";
     }
-    return out;
+    return ReaderBlock{node, std::move(out), first, last};
   };
   // No title at the top: the note's name is already on its tab, and edit mode shows none either.
   if (blocks.empty()) {
@@ -564,7 +642,7 @@ void Window::rebuildReader() {
       list = nullptr;
       addBlock(content, block);
       if (!content.children().empty()) {
-        m_readerBlocks.push_back({content.children().back().get(), sourceOf(index)});
+        m_readerBlocks.push_back(blockOf(content.children().back().get(), index));
       }
       continue;
     }
@@ -575,11 +653,18 @@ void Window::rebuildReader() {
       content.addChild(std::move(group));
     }
     addBlock(*list, block);
-    m_readerBlocks.push_back({list->children().back().get(), sourceOf(index)});
+    m_readerBlocks.push_back(blockOf(list->children().back().get(), index));
   }
   m_selection.collect(content);
-  m_reader->setScrollOffset(0.0F);
   m_surface.requestLayout();
+  if (resume) {
+    for (std::size_t i = 0; i < m_readerBlocks.size(); ++i) {
+      if (m_readerBlocks[i].first == resume->first) {
+        editBlock(i, resume->second);
+        break;
+      }
+    }
+  }
 }
 
 bool Window::readerFocused() {
@@ -605,6 +690,28 @@ bool Window::copySelection() {
 }
 
 void Window::addRuns(Flex& parent, const std::vector<md::Run>& runs, float fontSize, bool bold, ColorRole color) {
+  if (std::ranges::any_of(runs, [](const md::Run& run) { return run.kind == md::Run::Kind::Image; })) {
+    // Pictures sit on lines of their own between the text around them.
+    std::vector<md::Run> text;
+    const auto flushText = [&] {
+      if (std::ranges::any_of(text, [](const md::Run& run) {
+            return run.kind != md::Run::Kind::Text || plainText(run.markup).find_first_not_of(" \t\n") != std::string::npos;
+          })) {
+        addRuns(parent, text, fontSize, bold, color);
+      }
+      text.clear();
+    };
+    for (const auto& run : runs) {
+      if (run.kind == md::Run::Kind::Image) {
+        flushText();
+        addImage(parent, run);
+      } else {
+        text.push_back(run);
+      }
+    }
+    flushText();
+    return;
+  }
   const bool links = std::ranges::any_of(runs, [](const md::Run& run) { return run.kind != md::Run::Kind::Text; });
   const auto weight = bold ? FontWeight::Bold : FontWeight::Normal;
   if (!links) {

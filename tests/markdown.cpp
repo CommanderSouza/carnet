@@ -55,5 +55,22 @@ int main() {
   check(inside.find("<span foreground=\"" + colors.code + "\"># not a heading</span>") == 0, "fence state before range");
   check(highlight(fenced, colors, 24, 27).find("#aaaaff") != std::string::npos, "heading after fence");
   check(highlight("---\na: b\n---\nx", colors, 4, 8).find(colors.muted) != std::string::npos, "frontmatter in range");
+  // Pictures, as Obsidian writes them: wikilink embeds with a size, and Markdown images.
+  const auto pictures = parse("![[Pasted image 1.png|300]]\n\n![A cat|200x100](img/a%20cat.jpg)\n\n"
+                              "text ![](b.png) more\n![[Other Note]]\n", colors);
+  check(pictures.size() == 4, "picture blocks");
+  check(pictures[0].kind == Block::Kind::Embed && pictures[0].runs.size() == 1
+            && pictures[0].runs[0].kind == Run::Kind::Image && pictures[0].runs[0].target == "Pasted image 1.png"
+            && pictures[0].runs[0].width == 300 && pictures[0].runs[0].height == 0, "wikilink picture with a width");
+  check(pictures[1].runs[0].kind == Run::Kind::Image && pictures[1].runs[0].target == "img/a%20cat.jpg"
+            && pictures[1].runs[0].markup == "A cat" && pictures[1].runs[0].width == 200
+            && pictures[1].runs[0].height == 100, "markdown picture with alt and size");
+  check(pictures[2].kind == Block::Kind::Paragraph && pictures[2].runs.size() == 3
+            && pictures[2].runs[1].kind == Run::Kind::Image && pictures[2].runs[1].target == "b.png", "inline picture");
+  check(pictures[3].kind == Block::Kind::Embed && pictures[3].runs[0].kind == Run::Kind::WikiLink, "note embed stays a link");
+  const auto notSize = parseInline("![[x.png|a view]]", colors);
+  check(notSize.size() == 1 && notSize[0].markup == "a view" && notSize[0].width == 0, "wikilink alt text");
+  check(parseInline("![x](y.png)", colors)[0].markup == "x", "alt text without size");
+  check(parseInline("[link](y.md)", colors)[0].kind == Run::Kind::Url, "links are not pictures");
   return failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }
