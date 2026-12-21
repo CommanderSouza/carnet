@@ -77,6 +77,7 @@ Settings readSettings(const Vault& vault) {
   if (json_parser_load_from_file(parser, path.c_str(), nullptr)) {
     if (JsonNode* root = json_parser_get_root(parser); root && JSON_NODE_HOLDS_OBJECT(root)) {
       JsonObject* object = json_node_get_object(root);
+      // Only an explicit setting moves pictures out of Images, an explicit "/" (top level) included.
       if (const char* folder = json_object_get_string_member_with_default(object, "attachmentFolderPath", nullptr)) {
         settings.folder = *folder ? folder : "/";
       }

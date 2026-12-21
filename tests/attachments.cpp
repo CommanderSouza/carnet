@@ -18,8 +18,27 @@ int main() {
   vault.write("Daily/Today.md", "x");
   vault.scan();
 
+  // With no app.json, pictures go to Images at the vault's top; links keep Obsidian's defaults.
   auto settings = attach::readSettings(vault);
-  check(settings.folder == "/" && !settings.markdownLinks && settings.linkFormat == "shortest", "Obsidian defaults");
+  check(settings.folder == "Images" && !settings.markdownLinks && settings.linkFormat == "shortest", "defaults");
+  const auto pasted = attach::store(vault, settings, "Daily/Today.md", "Pasted image 0.png", "\x89PNG\r\n\x1a\n");
+  check(pasted == "Images/Pasted image 0.png" && fs::is_regular_file(root / "Images" / "Pasted image 0.png"),
+        "Images made on first use");
+  check(attach::embed(vault, settings, "Daily/Today.md", pasted) == "![[Pasted image 0.png]]", "embedded by name");
+  check(attach::resolve(vault, "Daily/Today.md", "Pasted image 0.png") == pasted, "wikilink found in Images");
+  check(attach::embed(vault, {.markdownLinks = true}, "Daily/Today.md", pasted) == "![](Pasted%20image%200.png)"
+            && attach::resolve(vault, "Daily/Today.md", "Pasted%20image%200.png") == pasted,
+        "markdown link found in Images");
+  check(attach::embed(vault, {.markdownLinks = true, .linkFormat = "relative"}, "Daily/Today.md", pasted)
+            == "![](../Images/Pasted%20image%200.png)"
+            && attach::resolve(vault, "Daily/Today.md", "../Images/Pasted%20image%200.png") == pasted,
+        "relative markdown link to Images");
+  vault.write(".obsidian/app.json", R"({"useMarkdownLinks":false})");
+  check(attach::readSettings(vault).folder == "Images", "app.json without the key keeps Images");
+  vault.write(".obsidian/app.json", R"({"attachmentFolderPath":"/"})");
+  check(attach::readSettings(vault).folder == "/", "an explicit top level is kept");
+  check(attach::store(vault, attach::readSettings(vault), "Daily/Today.md", "top.png", "x") == "top.png",
+        "explicit top level stores at the top");
   vault.write(".obsidian/app.json",
               R"({"attachmentFolderPath":"./assets","useMarkdownLinks":true,"newLinkFormat":"relative"})");
   settings = attach::readSettings(vault);
@@ -56,7 +75,7 @@ int main() {
   vault.scan();
   check(attach::embed(vault, {}, "Daily/Today.md", first) == "![[Daily/assets/Pasted image 1.png]]",
         "a shared name needs the path");
-  check(attach::store(vault, {}, "Top.md", "a:b?.png", "x") == "a-b-.png", "unsafe characters replaced");
+  check(attach::store(vault, {}, "Top.md", "a:b?.png", "x") == "Images/a-b-.png", "unsafe characters replaced");
 
   check(attach::resolve(vault, "Daily/Today.md", "assets/Pasted%20image%201.png") == first, "relative to the note");
   check(attach::resolve(vault, "Daily/Today.md", "<Daily/assets/Pasted image 1.png>") == first, "from the vault top");

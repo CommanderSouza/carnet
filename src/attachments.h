@@ -12,10 +12,14 @@
 // embeds it with Obsidian's link style. Settings come from the vault's .obsidian/app.json.
 namespace carnet::attach {
 
+// The folder new pictures go to when the vault's app.json does not say: "Images" at the vault's
+// top, made on first use. (Obsidian's own default is the top level; set it explicitly as "/".)
+inline constexpr std::string_view defaultFolder = "Images";
+
 struct Settings {
-  // Obsidian's "Default location for new attachments": "/" the vault's top level (Obsidian's
-  // default), "./" the note's folder, "./name" a folder beside the note, "name" a vault folder.
-  std::string folder = "/";
+  // Obsidian's "Default location for new attachments": "/" the vault's top level, "./" the note's
+  // folder, "./name" a folder beside the note, "name" a vault folder. Unset in app.json: Images.
+  std::string folder{defaultFolder};
   bool markdownLinks = false;          // "Use [[Wikilinks]]" turned off
   std::string linkFormat = "shortest"; // "New link format": shortest, relative or absolute
 };

@@ -21,11 +21,16 @@ the same vault works in Obsidian on a phone and in Carnet here:
   `[[games.tsv]]`). Following a link to a missing note
   creates it.
 - Pictures are attachments, as in Obsidian: a pasted, dropped or picked picture is saved in the
-  vault's attachment folder and embedded where the caret is. Carnet follows the vault's own
-  Obsidian settings in `.obsidian/app.json` (Default location for new attachments, Use
-  `[[Wikilinks]]`, New link format), so pasting gives `![[Pasted image 20261221093015.png]]` in a
-  vault with Obsidian's defaults and `![](attachments/Pasted%20image%2020261221093015.png)` in one
-  set to Markdown links. Both forms show the picture in reading view, with Obsidian's sizes
+  vault's attachment folder and embedded where the caret is. By default that folder is `Images`
+  at the top of the vault (made the first time a picture is added), not the vault's top level.
+  Carnet follows the vault's own Obsidian settings in `.obsidian/app.json` when they are set:
+  `attachmentFolderPath` (Default location for new attachments: `/` the vault's top level, `name`
+  a vault folder, `./` the note's folder, `./name` a folder beside the note), Use `[[Wikilinks]]`
+  and New link format. Pasting gives `![[Pasted image 20261221093015.png]]` (found by name, so it
+  works from any note) with the default link settings, and
+  `![](attachments/Pasted%20image%2020261221093015.png)` in a vault set to `./attachments` and
+  Markdown links with relative paths. To make Obsidian use the same folder, set its Default
+  location for new attachments to "In the folder specified below" and `Images`. Both forms show the picture in reading view, with Obsidian's sizes
   (`![[photo.png|300]]`, `![[photo.png|300x200]]`, `![alt|300](photo.png)`). Pictures on the web
   are not fetched; their address shows as a link.
 - Bookmarks are read from and written to `.obsidian/bookmarks.json`, groups included.
