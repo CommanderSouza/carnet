@@ -2,6 +2,7 @@
 
 #include "core/timer_manager.h"
 #include "attachments.h"
+#include "find.h"
 #include "markdown.h"
 #include "reader_selection.h"
 #include "table.h"
@@ -89,6 +90,7 @@ private:
 
   static constexpr float navHeight = 40.0F;
   static constexpr float statusHeight = 28.0F;
+  static constexpr float findHeight = 40.0F;
   static constexpr float readableWidth = 760.0F;
 
 
@@ -256,6 +258,15 @@ private:
   Note& note(const std::string& path);
   void newNote(std::string folder = {});
   Tab& tab() { return m_tabs[m_selected]; }
+
+  // window_find.cpp: Find in the open note, in either view, or in a table
+  void buildFind();
+  void setFind(bool open);
+  // Searches again; `select` also goes to the nearest match, otherwise the view stays put.
+  void updateFind(bool select);
+  void findNext(int delta);
+  void showFound();
+  bool findKey(const KeyboardEvent& event);
 
   // window_dialogs.cpp
   void buildDialogs();
@@ -496,11 +507,26 @@ private:
   Button* m_backButton = nullptr;
   Button* m_forwardButton = nullptr;
   Label* m_breadcrumb = nullptr;
+  Button* m_findButton = nullptr;
   Button* m_modeButton = nullptr;
   Box* m_editorLayer = nullptr;
   Input* m_editor = nullptr;
   ScrollView* m_reader = nullptr;
   TableView* m_table = nullptr;
+  // Find
+  Flex* m_findBar = nullptr;
+  Input* m_findQuery = nullptr;
+  Label* m_findCount = nullptr;
+  Button* m_findCaseButton = nullptr;
+  bool m_findOpen = false; // stays open from note to note; hidden in the graph and Cards View
+  bool m_findCase = false;
+  std::vector<Match> m_findMatches;   // editing view
+  std::vector<std::size_t> m_findRows; // table view
+  std::size_t m_findTotal = 0;
+  std::optional<std::size_t> m_findIndex; // the current match
+  float m_findFrom = 0.0F; // reading view: where the last match was, in the scene
+  bool m_findPending = false; // the reading view was rebuilt: search it once it is laid out
+  bool m_findSelect = false;  // and go to the nearest match
   Flex* m_welcome = nullptr;
   Label* m_status = nullptr;
   Flex* m_notice = nullptr;

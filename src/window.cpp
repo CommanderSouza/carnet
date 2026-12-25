@@ -23,6 +23,7 @@
 #include <format>
 #include <linux/input-event-codes.h>
 #include <stdexcept>
+#include <utility>
 #include <xkbcommon/xkbcommon.h>
 
 namespace fs = std::filesystem;
@@ -352,10 +353,12 @@ void Window::buildMain() {
   nav->addChild(ui::label({.out = &m_breadcrumb, .fontSize = Style::fontSizeCaption,
                            .color = colorSpecFromRole(ColorRole::OnSurfaceVariant), .maxLines = 1,
                            .textAlign = TextAlign::Center, .ellipsize = TextEllipsize::End, .flexGrow = 1.0F}));
+  nav->addChild(iconButton(&m_findButton, "search", "Find in note (Ctrl+F)", [this] { setFind(!m_findOpen); }));
   nav->addChild(iconButton(&m_modeButton, "book", "Reading view (Ctrl+E)", [this] {
     setMode(tab().mode == Mode::Edit ? Mode::Read : Mode::Edit);
   }));
   m_root->addChild(std::move(nav));
+  buildFind();
   m_root->addChild(ui::box({.out = &m_statusBox, .fill = colorSpecFromRole(ColorRole::SurfaceContainer)}));
   m_statusBox->setStyleRadii(Radii(Style::radiusMd, 0.0F, 0.0F, 0.0F));
   m_root->addChild(ui::label({.out = &m_status, .fontSize = Style::fontSizeCaption, .fontFeatures = "tnum=1",
@@ -458,7 +461,12 @@ void Window::prepareFrame() {
   m_pane->setStyleRadii(Radii(Style::radiusLg, rightSide > 0.5F ? Style::radiusLg : 0.0F, 0.0F, 0.0F));
   place(renderer, *m_pane, left, headerHeight, mainWidth, height - headerHeight);
   place(renderer, *m_nav, left, headerHeight, mainWidth, navHeight);
-  const float bodyTop = headerHeight + navHeight;
+  float bodyTop = headerHeight + navHeight;
+  if (m_findBar->visible()) {
+    const float barWidth = std::min(readableWidth, mainWidth - 2 * Style::spaceLg);
+    place(renderer, *m_findBar, left + (mainWidth - barWidth) / 2, bodyTop, barWidth, findHeight);
+    bodyTop += findHeight + Style::spaceXs;
+  }
   const float bodyHeight = std::max(1.0F, height - bodyTop - statusHeight);
   const float column = std::min(m_readableLine ? readableWidth : 100000.0F, mainWidth - 2 * Style::spaceLg);
   const float columnLeft = left + (mainWidth - column) / 2;
@@ -479,6 +487,10 @@ void Window::prepareFrame() {
   }
   fitReader(column);
   m_selection.relayout(renderer);
+  if (m_findPending && m_reader->visible()) {
+    m_findPending = false;
+    updateFind(std::exchange(m_findSelect, false));
+  }
   if (m_table->visible()) {
     // A table uses the pane's full width: its columns need the room more than a line of text.
     place(renderer, *m_table, left + Style::spaceLg, bodyTop + Style::spaceSm,
@@ -673,9 +685,10 @@ bool Window::shortcut(const KeyboardEvent& event) {
       if (shift) {
         setSidebar(true);
         setPanel(Panel::Search);
-        return true;
+      } else {
+        setFind(true);
       }
-      return false;
+      return true;
     case XKB_KEY_Tab:
     case XKB_KEY_ISO_Left_Tab:
       if (m_tabs.size() > 1) {
@@ -730,7 +743,7 @@ void Window::key(const KeyboardEvent& event) {
     }
     return;
   }
-  if (shortcut(event)) {
+  if (findKey(event) || shortcut(event)) {
     return;
   }
   if (event.sym == XKB_KEY_Escape && m_surface.fullscreen()) {

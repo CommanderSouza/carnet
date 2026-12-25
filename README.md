@@ -85,6 +85,11 @@ the same vault works in Obsidian on a phone and in Carnet here:
   4180 (quoted fields may hold commas, quotes and line breaks). Edit mode shows the plain text,
   and the status bar counts rows and columns. Tables are dots in the graph view, linked to the
   notes that mention them (`[[games.tsv]]`). The parser and table view are shared with Lucarne.
+- **Find in note** (Ctrl+F, or the magnifier beside the Edit / Reading toggle): a bar over the note
+  with the number of matches, Match case and the arrows to the previous and next one. The editor
+  finds in the Markdown; the reading view finds in the text as it reads, also across links and
+  bold words, and marks every match; a table selects the rows that hold one. It starts with the
+  words selected in the note and stays open while you change notes or views.
 - **Cards View** (ribbon or command palette): every note as a card with its title and first lines,
   like Google Keep, in as many columns as fit. Bookmarked notes sit in their own section on
   top, the rest follow from the most recently changed until you drag a card to another place,
@@ -114,6 +119,8 @@ the same vault works in Obsidian on a phone and in Carnet here:
 | Click / `Esc` | Reading view: edit a block in place / show it rendered again |
 | `Ctrl+V` | Paste a copied picture or image file as an attachment (text pastes as text) |
 | Arrows, `Home` / `End`, `Ctrl+C` | Table view: select a row, copy it |
+| `Ctrl+F`, then `Enter` or `F3` / `Shift+Enter` or `Shift+F3` | Find in the open note, next / previous match |
+| `Esc` | Close Find |
 | `Ctrl+Shift+F` | Search all notes |
 | `Ctrl+G` / `Ctrl+Shift+C` | Graph view / Cards View |
 | `Ctrl+T` / `Ctrl+W` / `Ctrl+Tab` | New / close / next tab |

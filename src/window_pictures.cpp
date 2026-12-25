@@ -196,6 +196,7 @@ void Window::insertInlineEditor(Flex& parent, Node* replaced, const std::string&
   m_input.setFocus(field->inputArea());
   const auto position = std::min(caret.value_or(source.size()), source.size());
   field->selectRange(position, position);
+  updateFind(false); // the block's own text is not on the page while it is edited
   m_surface.requestLayout();
 }
 

@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <format>
+#include <utility>
 
 namespace carnet {
 namespace {
@@ -313,6 +314,7 @@ void Window::setMode(Mode mode, bool remember) {
   if (remember) {
     m_noteMode = mode;
   }
+  m_findSelect = m_findOpen; // the other view goes to the match nearest its place
   m_shownPath.clear();
   showCurrent();
   saveSettings();
@@ -335,6 +337,12 @@ void Window::showCurrent() {
   m_reader->setVisible(!empty && current.mode == Mode::Read && !table);
   m_table->setVisible(!empty && current.mode == Mode::Read && table);
   m_modeButton->setVisible(!empty);
+  m_findButton->setVisible(!empty);
+  m_findBar->setVisible(m_findOpen && !empty);
+  const bool finding = m_input.focusedArea() == m_findQuery->inputArea();
+  if (finding && !m_findBar->visible()) {
+    m_input.setFocus(nullptr);
+  }
   m_backButton->setEnabled(!current.back.empty());
   m_forwardButton->setEnabled(!current.forward.empty());
   if (graph) {
@@ -387,13 +395,16 @@ void Window::showCurrent() {
       m_loading = true;
       m_editor->setValue(state.text);
       m_editor->selectRange(0, 0);
-      m_editor->restoreDocumentScroll(current.scroll.first, current.scroll.second);
+      if (!m_findSelect) { // Find goes to its match instead
+        m_editor->restoreDocumentScroll(current.scroll.first, current.scroll.second);
+      }
       m_loading = false;
       m_shownPath = current.path;
     }
-    if (!m_shade->visible()) {
+    if (!m_shade->visible() && !finding) {
       m_input.setFocus(m_editor->inputArea());
     }
+    updateFind(std::exchange(m_findSelect, false));
   } else {
     m_editor->setEnabled(false);
     m_shownPath.clear();
@@ -442,6 +453,7 @@ void Window::edited(const std::string& text) {
   // Saved shortly after typing stops, like Obsidian; nothing to press.
   m_saveTimer.start(std::chrono::milliseconds(700), [this] { saveNow(); });
   m_status->setText(statusText(text));
+  updateFind(false);
   m_surface.requestLayout();
 }
 
@@ -582,6 +594,7 @@ void Window::readerClicked(float sceneY) {
 void Window::rebuildReader() {
   if (const auto format = tableFormat()) {
     m_table->setText(note(tab().path).text, *format, m_readingFont, m_readingSize);
+    updateFind(std::exchange(m_findSelect, false));
     m_surface.requestLayout();
     return;
   }
@@ -656,6 +669,7 @@ void Window::rebuildReader() {
     m_readerBlocks.push_back(blockOf(list->children().back().get(), index));
   }
   m_selection.collect(content);
+  m_findPending = m_findBar->visible();
   m_surface.requestLayout();
   if (resume) {
     for (std::size_t i = 0; i < m_readerBlocks.size(); ++i) {
